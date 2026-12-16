@@ -55,6 +55,7 @@ void usb_serial_stop(void) {
     ++cdc_stops;
 }
 bool usb_serial_in_background(void) { return serial_background; }
+void usb_dbgcon_task(void) {}
 void tud_task_ext(uint32_t timeout_ms, bool in_isr) {
     assert(timeout_ms == 0 && !in_isr && usb_initialized);
     ++main_loop_polls;
