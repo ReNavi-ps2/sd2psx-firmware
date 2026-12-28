@@ -165,9 +165,9 @@ wait_release:
     addiu $t1, $t0, 68
     sw $t1, 4($t0)              # argv[0] = 0x00088044
     sw $zero, 8($t0)            # argv[1] = NULL
-    lui $t2, 0x01f0
+    lui $t2, 0x21f0
     ori $t2, $t2, 0x0190
-    li $t3, 20
+    li $t3, 32
 arg_copy:
     lbu $t5, 0($t2)
     addiu $t2, $t2, 1

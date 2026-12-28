@@ -11,6 +11,10 @@
 /* v137: boot.irx lives in flash, not on the SD card. */
 #include "opengate_boot_irx.inc"
 
+#ifndef OPENGATE_ELF_BASE_PAGE
+#define OPENGATE_ELF_BASE_PAGE 86u
+#endif
+
 #if LOG_LEVEL_PS2_CM == 0
     #define log(x...)
 #else
@@ -156,14 +160,8 @@ void opengate_builtin_mount(void) {
     log(LOG_INFO, "OpenGate: embedded BOOT.IRX (%lu bytes, %lu pages)\n",
         (unsigned long)irx_size, (unsigned long)irx_pages);
 
-    // Check if BOOT/BOOT.ELF exists on the SD card
-    elf_fd = sd_open("BOOT/BOOT.ELF", O_RDONLY);
-    if (elf_fd < 0) {
-        elf_fd = sd_open("boot/boot.elf", O_RDONLY);
-    }
-    if (elf_fd < 0) {
-        elf_fd = sd_open("BOOT.ELF", O_RDONLY);
-    }
+    // Check if PSBBN/BB_MMCE.ELF exists on the SD card
+    elf_fd = sd_open("PSBBN/BB_MMCE.ELF", O_RDONLY);
 
     if (elf_fd >= 0) {
         elf_size = sd_filesize(elf_fd);

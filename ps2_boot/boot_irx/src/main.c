@@ -367,22 +367,30 @@ static void boot_worker(void *arg) {
 
 #ifndef OPENGATE_NO_MMCE
     int mmce_result = mmce_open();
-    int use_mmce = (mmce_result == 0);
-    int loaded = (mmce_result == -2) ? -3 : load_elf(release);
-    if (use_mmce)
-        if (mmce_finish(loaded) < 0 && loaded >= 0)
-            loaded = -3;
-
-    /* Signal RP2040 deterministically to hand over to the normal card in
-     * both MMCE and raw-fallback modes. */
-    READ_RAW_PAGE(0, 0, OPENGATE_HANDOVER_PAGE, marker);
-#else
-    (void)marker;
+    if (mmce_result != 0) {
+        READ_RAW_PAGE(0, 0, OPENGATE_HANDOVER_PAGE, marker);
+        return;
+    }
     int loaded = load_elf(release);
-#endif
+    if (mmce_finish(loaded) < 0 && loaded >= 0)
+        loaded = -3;
+
+    /* Signal RP2040 deterministically to hand over to the normal card. */
+    READ_RAW_PAGE(mmce_get_slot(), 0, OPENGATE_HANDOVER_PAGE, marker);
 
     if (loaded < 0)
         return;
+    static uint8_t argv0[32] __attribute__((aligned(16))) = "mmce0:/PSBBN/BB_MMCE.ELF";
+    argv0[4] = (uint8_t)('0' + mmce_get_slot());
+    if (dma_one(argv0, 0x01F00190u, 32) < 0)
+        return;
+#else
+    (void)marker;
+    int loaded = load_elf(release);
+
+    if (loaded < 0)
+        return;
+#endif
     if (dma_one(release, 0x01F001C0u, 48) < 0)
         return;
 

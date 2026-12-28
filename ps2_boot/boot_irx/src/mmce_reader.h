@@ -33,19 +33,22 @@ static int mmce_resolve_sio2man(void) {
     return 0;
 }
 
+static uint32_t mmce_port = 2u;
+static uint32_t mmce_get_slot(void) { return mmce_port - 2u; }
+
 static void mmce_td_init(sio2_transfer_data_t *td) {
     uint32_t *p = (uint32_t *)td;
     for (uint32_t i = 0; i < sizeof(*td) / 4u; ++i)
         p[i] = 0;
-    /* Physical slot 1 is SIO2 port 2 */
-    td->port_ctrl1[2] = 0xff020005u;
-    td->port_ctrl2[2] = 0x0005ffffu;
+    /* Physical slot 1 is SIO2 port 2, slot 2 is port 3 */
+    td->port_ctrl1[mmce_port] = 0xff020005u;
+    td->port_ctrl2[mmce_port] = 0x0005ffffu;
 }
 
 static int mmce_pio(uint8_t *tx, uint32_t nt, uint8_t *rx, uint32_t nr) {
     sio2_transfer_data_t td;
     mmce_td_init(&td);
-    td.regdata[0] = 2u | 0x40u | (nt << 8) | (nr << 18);
+    td.regdata[0] = mmce_port | 0x40u | (nt << 8) | (nr << 18);
     td.in_size = nt;
     td.out_size = nr;
     td.in = tx;
@@ -110,14 +113,14 @@ static int mmce_read(uint8_t *buffer, uint32_t size) {
             elements = 16u;
         if (elements) {
             for (uint32_t i = 0; i < elements; ++i)
-                td.regdata[i] = 2u | 0x40u | 0x20u | (256u << 18);
+                td.regdata[i] = mmce_port | 0x40u | 0x20u | (256u << 18);
             td.out_dma.addr = buffer + done;
             td.out_dma.size = 64;
             td.out_dma.count = elements;
             done += elements * 256u;
         } else {
             uint32_t n = size - done;
-            td.regdata[0] = 2u | 0x40u | (n << 18);
+            td.regdata[0] = mmce_port | 0x40u | (n << 18);
             td.out_size = n;
             td.out = buffer + done;
             done += n;
@@ -141,24 +144,29 @@ read_done:
 
 static int mmce_open(void) {
     uint8_t tx[5] = {0x8b, 0x40, 0xff, 0, 0xff}, rx[3];
-    static uint8_t name[] = "/BOOT/BOOT.ELF";
+    static uint8_t name[] = "/PSBBN/BB_MMCE.ELF";
     mmce_active = 0;
     mmce_cache_size = 0;
     if (!mmce_resolve_sio2man())
         return -1;
-    rom_sio2_mc_init();
-    int result = mmce_pio(tx, 5, rx, 2);
-    if (result == 0 && rx[1] == 0xaa) {
-        result = mmce_pio(name, sizeof(name), rx, 0);
-        if (result == 0) {
-            result = mmce_pio(tx, 0, rx, 3);
-            if (result == 0 && rx[1] != 0xff) {
-                mmce_fd = rx[1];
-                mmce_active = 1;
+    for (uint32_t port = 2u; port <= 3u; ++port) {
+        mmce_port = port;
+        rom_sio2_mc_init();
+        int result = mmce_pio(tx, 5, rx, 2);
+        if (result == 0 && rx[1] == 0xaa) {
+            result = mmce_pio(name, sizeof(name), rx, 0);
+            if (result == 0) {
+                result = mmce_pio(tx, 0, rx, 3);
+                if (result == 0 && rx[1] != 0xff) {
+                    mmce_fd = rx[1];
+                    mmce_active = 1;
+                }
             }
         }
+        rom_sio2_reset();
+        if (mmce_active)
+            break;
     }
-    rom_sio2_reset();
     if (!mmce_active)
         return -1;
     int length = mmce_seek(0, 2);
