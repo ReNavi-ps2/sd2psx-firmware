@@ -51,6 +51,7 @@ jobs:
         shell: bash
     #needs: create_release
     strategy:
+      fail-fast: false
       matrix:
         target: [SD2PSX, SD2PSXlite, PMC+, PMCZero, PSXMemCard]
         debug: [ON, OFF]

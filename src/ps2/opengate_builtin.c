@@ -25,7 +25,7 @@ static void oglog_session_start(void);
 void opengate_log_write(uint32_t page, const void *data);
 void opengate_log_note(const char *what);
 
-#define SCRATCH_PAGES 32
+#define SCRATCH_PAGES 8
 static struct {uint32_t page;uint8_t data[512];} scratch[SCRATCH_PAGES];
 static unsigned used;
 
@@ -329,6 +329,21 @@ void __not_in_flash_func(opengate_builtin_note_delivered)(uint32_t page) {
  * card bus has been quiet for OGLOG_QUIET_US, so SD writes never compete
  * with the page stream the console is waiting for.
  * ---------------------------------------------------------------------- */
+#ifdef OPENGATE_QUIET
+static void oglog_session_start(void) {}
+void __not_in_flash_func(opengate_log_request)(uint32_t page, bool builtin) {
+    (void)page;
+    (void)builtin;
+}
+void opengate_log_write(uint32_t page, const void *data) {
+    (void)page;
+    (void)data;
+}
+void opengate_log_note(const char *what) {
+    (void)what;
+}
+void opengate_log_task(void) {}
+#else
 #include "pico/time.h"
 #include "hardware/sync.h"
 
@@ -576,3 +591,4 @@ void opengate_log_task(void) {
         oglog_write_out();
     }
 }
+#endif
