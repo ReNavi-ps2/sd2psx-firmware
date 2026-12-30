@@ -1102,7 +1102,11 @@ void ps2_cardman_task(void) {
      * digits arrive ~165 ms apart) before the card goes away. */
     if (opengate_active && !opengate_finished && opengate_builtin_take_elf_done(OPENGATE_RETURN_QUIET_US))
         opengate_finished = true;
-    /* BOOT/BOOT.ELF was read completely: switch back to the selected card. */
+    /* Never leave the built-in card in the slot when the boot chain failed. */
+    if (opengate_active && !opengate_finished &&
+        opengate_builtin_stalled(ps2_mc_opengate_raw_reads(), mmceman_op_in_progress))
+        opengate_finished = true;
+    /* BOOT.ELF was read completely or the boot failed: switch back to the selected card. */
     if (opengate_active && opengate_finished && !mmceman_op_in_progress) {
         opengate_builtin_note_card_return();
         opengate_finished = false;

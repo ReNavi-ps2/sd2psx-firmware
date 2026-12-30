@@ -1,6 +1,5 @@
 
 option(OPENGATE_BIOS220_AUTH_RESET "Enable two-phase auth-preserving reset re-arm" ON)
-option(OPENGATE_DEBUG_LOGS "Write BOOT/OGLOG.TXT and GATEB/OB2*.BIN boot traces to SD" OFF)
 add_library(ps2_card STATIC
                 ${CMAKE_CURRENT_SOURCE_DIR}/opengate_builtin.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/mmceman/ps2_mmceman.c

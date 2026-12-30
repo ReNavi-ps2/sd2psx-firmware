@@ -1,44 +1,61 @@
+# Needs ps2sdk and python3. Tested in the ghcr.io/ps2homebrew/ps2homebrew:main image.
 PS2DEV ?= /usr/local/ps2dev
 PS2SDK ?= $(PS2DEV)/ps2sdk
-EE_AS  ?= $(PS2DEV)/ee/bin/ee-as
-EE_OC  ?= $(PS2DEV)/ee/bin/ee-objcopy
-IOP_AS ?= $(PS2DEV)/iop/bin/iop-as
-IOP_OC ?= $(PS2DEV)/iop/bin/iop-objcopy
+EE_PREFIX  ?= $(PS2DEV)/ee/bin/mips64r5900el-ps2-elf-
+IOP_PREFIX ?= $(PS2DEV)/iop/bin/mipsel-none-elf-
+export PS2DEV PS2SDK
+
+SRC = ../src/ps2
+O   = obj
 
 .PHONY: all clean
 
-all: ee_handoff boot_irx stages data
+all: $(SRC)/opengate_boot_irx.inc $(SRC)/opengate_builtin_data.inc opengate_mc_boot_irx.inc opengate_mc_stage2.inc
 
-ee_handoff: boot_irx/src/ee_handoff.S
-	$(EE_AS) -march=r5900 -mabi=eabi -EL -G0 boot_irx/src/ee_handoff.S -o /tmp/ee_handoff.o
-	$(EE_OC) -O binary -j .text /tmp/ee_handoff.o /tmp/ee_handoff.bin
-	python3 -c 'import pathlib, struct; \
-		b = pathlib.Path("/tmp/ee_handoff.bin").read_bytes(); \
-		b += b"\x00" * ((-len(b)) & 15); \
-		w = struct.unpack(f"<{len(b)//4}I", b); \
-		pathlib.Path("boot_irx/src/ee_handoff_size.h").write_text(f"#define EE_SHIM_BYTES {len(b)}u\n"); \
-		lines = [",".join(f"0x{x:08x}" for x in w[i:i+8]) for i in range(0, len(w), 8)]; \
-		pathlib.Path("boot_irx/src/ee_handoff_words.inc").write_text(".word " + "\n.word ".join(lines) + "\n"); \
-		print(f"ee_handoff: {len(b)} bytes ({len(w)} words)")'
+$(O):
+	mkdir -p $@
 
-boot_irx: ee_handoff
-	$(MAKE) -C boot_irx clean all PS2DEV=$(PS2DEV) PS2SDK=$(PS2SDK)
-	python3 gen_boot_irx_inc.py boot_irx/boot.irx ../src/ps2/opengate_boot_irx.inc
+# stage1.S and ee_handoff.S contain absolute addresses (%lo, la), so they have to be linked:
+# objcopy straight from the .o leaves offsets from zero in them.
+$(O)/ee_handoff.bin: boot_irx/src/ee_handoff.S | $(O)
+	$(EE_PREFIX)as -march=r5900 -mabi=eabi -EL -G0 $< -o $(O)/ee_handoff.o
+	$(EE_PREFIX)ld -m elf32lr5900 -EL -Ttext 0x01EF0000 -e _start $(O)/ee_handoff.o -o $(O)/ee_handoff.elf
+	$(EE_PREFIX)objcopy -O binary -j .text $(O)/ee_handoff.elf $@
 
-stages: boot_irx
-	$(IOP_AS) -march=r3000 -EL -G0 stage1.S -o /tmp/stage1.o
-	$(IOP_OC) -O binary -j .text /tmp/stage1.o stage1.bin
-	$(eval IRX_SIZE := $(shell python3 -c 'import pathlib; print(pathlib.Path("boot_irx/boot.irx").stat().st_size)'))
-	$(eval IRX_PAGES := $(shell python3 -c 'print(($(IRX_SIZE) + 511) // 512)'))
-	$(eval SHIM_BYTES := $(shell python3 -c 'import pathlib, re; print(re.search(r"(\d+)", pathlib.Path("boot_irx/src/ee_handoff_size.h").read_text()).group(1))'))
-	$(eval SHIM_OFFSET := $(shell python3 -c 'import pathlib; irx=pathlib.Path("boot_irx/boot.irx").read_bytes(); shim=pathlib.Path("/tmp/ee_handoff.bin").read_bytes(); off=irx.find(shim[:32]); assert off >= 0, "shim not found in boot.irx"; print(off)'))
-	$(IOP_AS) -march=r3000 -EL -G0 --defsym IRX_PAGES=$(IRX_PAGES) --defsym SHIM_OFFSET=$(SHIM_OFFSET) --defsym SHIM_BYTES=$(SHIM_BYTES) stage2_trampoline.S -o /tmp/stage2.o
-	$(IOP_OC) -O binary -j .text /tmp/stage2.o stage2_trampoline.bin
-	@echo "stage1=$$(wc -c < stage1.bin) B, stage2=$$(wc -c < stage2_trampoline.bin) B, IRX_PAGES=$(IRX_PAGES), SHIM_OFFSET=$(SHIM_OFFSET), SHIM_BYTES=$(SHIM_BYTES)"
+boot_irx/src/ee_handoff_words.inc: $(O)/ee_handoff.bin gen_inc.py
+	python3 gen_inc.py words $< $@ boot_irx/src/ee_handoff_size.h
 
-data: stages
-	python3 gen_builtin_data.py ../src/ps2/opengate_builtin_data.inc
+$(O)/boot.irx $(O)/boot_mc.irx: boot_irx/src/ee_handoff_words.inc $(wildcard boot_irx/src/*.[chS]) boot_irx/Makefile
+	$(MAKE) -C boot_irx clean
+	$(MAKE) -C boot_irx boot.irx $(if $(findstring _mc,$@),NO_MMCE=1)
+	mv boot_irx/boot.irx $@
+	$(MAKE) -C boot_irx clean
+
+$(O)/stage1.bin: stage1.S | $(O)
+	$(IOP_PREFIX)as -march=r3000 -EL -G0 $< -o $(O)/stage1.o
+	$(IOP_PREFIX)ld -EL -Ttext 0x00008FE0 -e _start $(O)/stage1.o -o $(O)/stage1.elf
+	$(IOP_PREFIX)objcopy -O binary -j .text $(O)/stage1.elf $@
+
+# stage2 runs at an address from AllocSysMemory: relative branches only, no relocations allowed.
+$(O)/stage2.bin: $(O)/boot.irx
+$(O)/stage2_mc.bin: $(O)/boot_mc.irx
+$(O)/stage2.bin $(O)/stage2_mc.bin: stage2_trampoline.S $(O)/ee_handoff.bin gen_inc.py
+	$(IOP_PREFIX)as -march=r3000 -EL -G0 $$(python3 gen_inc.py defs $(filter %.irx,$^) $(O)/ee_handoff.bin) $< -o $(@:.bin=.o)
+	test -z "$$($(IOP_PREFIX)objdump -r $(@:.bin=.o) | grep R_MIPS)"
+	$(IOP_PREFIX)objcopy -O binary -j .text $(@:.bin=.o) $@
+
+$(SRC)/opengate_boot_irx.inc: $(O)/boot.irx
+	python3 gen_boot_irx_inc.py $< $@
+
+$(SRC)/opengate_builtin_data.inc: gen_builtin_data.py $(O)/stage1.bin $(O)/stage2.bin sysclib_restore.bin $(SRC)/opengate_boot_irx.inc
+	python3 gen_builtin_data.py $@
+
+opengate_mc_boot_irx.inc: $(O)/boot_mc.irx
+	python3 gen_inc.py array $< $@ og_mc_boot_irx
+
+opengate_mc_stage2.inc: $(O)/stage2_mc.bin
+	python3 gen_inc.py array $< $@ og_mc_stage2
 
 clean:
-	$(MAKE) -C boot_irx clean PS2DEV=$(PS2DEV) PS2SDK=$(PS2SDK)
-	rm -f stage1.bin stage2_trampoline.bin /tmp/ee_handoff.o /tmp/ee_handoff.bin /tmp/stage1.o /tmp/stage2.o
+	$(MAKE) -C boot_irx clean
+	rm -rf $(O)

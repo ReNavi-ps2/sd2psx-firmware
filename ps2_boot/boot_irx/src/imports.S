@@ -29,7 +29,7 @@ IMP_START "intrman\0", 0x102
 IMP_END
 
 IMP_START "loadcore", 0x101
-    IMP_ENTRY 3, GetLibraryEntryTable
+    IMP_ENTRY 3, GetLoadcoreInternalData
 IMP_END
 
 IMP_START "thbase\0\0", 0x101

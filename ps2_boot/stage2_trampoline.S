@@ -262,7 +262,8 @@ skip_romdir:
     lw $t6,12($t0)         # entry size
     addiu $t0,$t0,16
     addiu $t6,$t6,15
-    andi $t6,$t6,0xfff0
+    srl $t6,$t6,4          # not andi 0xfff0: LOGO and KROM are larger than 64 KB
+    sll $t6,$t6,4
     b walk_romdir
     addu $t1,$t1,$t6
 found_kernel:

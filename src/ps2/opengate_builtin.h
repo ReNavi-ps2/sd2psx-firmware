@@ -66,6 +66,10 @@ void opengate_builtin_note_card_return(void);
 /* True once (then cleared) after the last BOOT.ELF page was requested and no
  * builtin-card read followed for quiet_us. Core 0. */
 bool opengate_builtin_take_elf_done(uint32_t quiet_us);
+/* True when the boot chain stopped half way (exploit did not fire, loader hung),
+ * so the normal card has to be given back. armed: raw reads are still on, i.e.
+ * boot.irx was not read yet; busy: an MMCE operation is running. Core 0. */
+bool opengate_builtin_stalled(bool armed, bool busy);
 /* Diagnostics: the firmware reads one page ahead of every requested page, and
  * that read-ahead runs through opengate_builtin_read() too. Marking it lets
  * the trace reflect only what the console actually asked for. */

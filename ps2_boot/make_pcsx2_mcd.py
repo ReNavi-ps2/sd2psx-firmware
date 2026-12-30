@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a 64 MB raw 528-byte/page PCSX2 memory card image from OpenGate data + BOOT.ELF."""
+"""Build an 8 MB raw 528-byte/page PCSX2 memory card image from OpenGate data + BOOT.ELF."""
 import pathlib, re, struct, sys
 
 HERE = pathlib.Path(__file__).resolve().parent

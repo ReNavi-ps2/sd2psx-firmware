@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Synthetic 8 MB OpenGate card generator (no donor base_card_pages.bin, no 0x80000000 shadow pages)."""
-import pathlib, struct, sys
+import pathlib, re, struct, sys
 
 HERE = pathlib.Path(__file__).resolve().parent
-STAGE1 = HERE / "stage1.bin"
-STAGE2 = HERE / "stage2_trampoline.bin"
+STAGE1 = HERE / "obj/stage1.bin"
+STAGE2 = HERE / "obj/stage2.bin"
 RESTORE = HERE / "sysclib_restore.bin"
 OUT = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else (HERE.parent / "src/ps2/opengate_builtin_data.inc")
+IRX_INC = HERE.parent / "src/ps2/opengate_boot_irx.inc"
 ECC_HEADER = HERE.parent / "src/ps2/card_emu/opengate_ecc_layout.h"
 
 # 8 MB memory card geometry
@@ -15,9 +16,15 @@ ALLOC_END = 8135             # up to backup block 1022
 CLUSTERS_PER_CARD = 8192     # 16,384 pages = 8 MB
 IFC_CLUSTER = 8              # pages 16..17
 FAT_FIRST_CLUSTER = 9        # pages 18..19
-ECC_TRIGGER_PAGE = 53        # fat_cl = 26, 2nd page
-FAKE_DESC_PAGE = 58          # fat_cl = 29, 1st page
-STAGE1_PAGE = 84             # cl = 1 -> (41 + 1) * 2 = 84
+# XMCMAN has 36 cache buffers; load N of a cold cache goes to buffer N. The bad ECC
+# flips bit 15 of entry 4's data pointer only if the trigger page is the 2nd page of
+# load 35, and the descriptor page must then be load 39, the one that reuses entry 4.
+# Clusters 0 and 1 share a FAT cluster: without that FAT loads fall on even numbers only.
+ECC_TRIGGER_PAGE = 51        # fat_cl = 25, 2nd page (load 35)
+FAKE_DESC_PAGE = 80          # fat_cl = 40, 1st page (load 39)
+DESC_CLUSTER = 8115          # FAT offset 179: must be >= 128, only page 81 lands at 0x91E0
+STAGE1_CLUSTER = 8117
+STAGE1_PAGE = (ALLOC_OFFSET + STAGE1_CLUSTER) * 2   # 16316
 IRX_BASE_PAGE = 16288
 RESTORE_BASE_PAGE = 16330
 STAGE2_BASE_PAGE = 16340
@@ -118,9 +125,9 @@ def build_synthetic_pages() -> dict:
     pages[IFC_CLUSTER * 2] = bytes(ifc[:512])
     pages[IFC_CLUSTER * 2 + 1] = bytes(ifc[512:])
 
-    # 3. Synthetic 22-cluster root directory chain:
-    #    cl = 0, 256, 512, ..., 5120 (fat_cl 9..29), then cl = 1 (stage1) -> 0xFFFFFFFF
-    chain = [k * 256 for k in range(21)] + [1]
+    # 3. Synthetic 21-cluster root directory chain (the FAT entry of the last one before
+    #    stage1 is read back from 0x8FE0 + 4 * 179, i.e. from page 81)
+    chain = [0, 1] + [k * 256 for k in range(1, 18)] + [DESC_CLUSTER, STAGE1_CLUSTER]
     fat = {}
     for idx, cl in enumerate(chain):
         fat_cl = FAT_FIRST_CLUSTER + (cl // 256)
@@ -138,7 +145,7 @@ def build_synthetic_pages() -> dict:
         pages[fat_cl * 2] = bytes(buf[:512])
         pages[fat_cl * 2 + 1] = bytes(buf[512:])
 
-    # 4. Synthetic rootdir entries (21 clusters * 2 pages = 42 entries)
+    # 4. Synthetic rootdir entries (20 clusters * 2 pages = 40 entries)
     for idx, cl in enumerate(chain[:-1]):
         pg0 = (ALLOC_OFFSET + cl) * 2
         if idx == 0:
@@ -160,6 +167,9 @@ def build_synthetic_pages() -> dict:
 def main():
     pages = build_synthetic_pages()
 
+    irx_size = int(re.search(r"OPENGATE_EMBEDDED_IRX_SIZE (\d+)u", IRX_INC.read_text()).group(1))
+    assert IRX_BASE_PAGE + (irx_size + 511) // 512 <= (ALLOC_OFFSET + DESC_CLUSTER) * 2, "boot.irx overlaps the directory"
+
     s1 = STAGE1.read_bytes()
     assert len(s1) == 1024, f"stage1.bin must be 1024 bytes, got {len(s1)}"
     pages[STAGE1_PAGE] = s1[:512]
@@ -176,7 +186,7 @@ def main():
     for k in range(4):
         pages[STAGE2_BASE_PAGE + k] = s2[k * 512:(k + 1) * 512]
 
-    # Compute exact trigger ECC bytes for page 53 (syndrome 0x70, 0xBA, 0xC5)
+    # Compute exact trigger ECC bytes for the trigger page (syndrome 0x70, 0xBA, 0xC5)
     ecc53 = calc_ecc12(pages[ECC_TRIGGER_PAGE])
     b9, b10, b11 = ecc53[9] ^ 0x70, ecc53[10] ^ 0xBA, ecc53[11] ^ 0xC5
     ECC_HEADER.write_text(

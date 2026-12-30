@@ -15,7 +15,7 @@ static uint32_t mmce_length, mmce_position, mmce_cache_base, mmce_cache_size;
 static int mmce_fd, mmce_active;
 
 static int mmce_resolve_sio2man(void) {
-    iop_library_t *lib = GetLibraryEntryTable();
+    iop_library_t *lib = GetLoadcoreInternalData()->let_next;
     while (lib) {
         const uint8_t *n = (const uint8_t *)lib->name;
         if (n[0] == 's' && n[1] == 'i' && n[2] == 'o' && n[3] == '2' &&

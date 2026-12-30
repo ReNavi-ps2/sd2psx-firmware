@@ -1,5 +1,6 @@
 #include "reset_bin_trace.h"
 #include "opengate_builtin.h"
+#include "card_emu/opengate_ecc_layout.h"
 #include <string.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -45,6 +46,16 @@ static volatile bool readahead_active = false;
  * consumed on core 0 once the bus has then been quiet (see ps2_cardman_task). */
 static volatile bool elf_done = false;
 static volatile uint32_t last_req_us = 0;
+/* Stall detection: set on core 1, evaluated on core 0. */
+static volatile bool req_seen = false;
+static volatile bool trigger_seen = false;
+static uint32_t busy_us = 0;
+/* boot.irx follows the trigger page within milliseconds. */
+#define STALL_AFTER_TRIGGER_US 2000000u
+/* Card was read but the trigger page was not reached. */
+#define STALL_NO_TRIGGER_US    15000000u
+/* boot.irx was read: it waits up to 2 s for the EE, then loads the ELF. */
+#define STALL_LOADER_US        10000000u
 #define TRACE_LOG_MAX 28  /* FW25: "OG:" + 28 = two 16-char OLED lines */
 static volatile uint8_t trace_log[TRACE_LOG_MAX];
 static volatile uint8_t trace_used = 0;
@@ -104,7 +115,7 @@ opengate_diag_t opengate_builtin_diag(void) {
 }
 
 void opengate_builtin_note_card_return(void) {
-    opengate_log_note("BOOT.ELF fully read: switching back to the normal card");
+    opengate_log_note("switching back to the normal card");
     if (diag == OPENGATE_DIAG_IRX_READ)
         diag = OPENGATE_DIAG_CARD_RETURN;
 }
@@ -141,12 +152,36 @@ void opengate_builtin_reset(void) {
     elf_header_traced = false;
     readahead_active = false;
     elf_done = false;
+    req_seen = false;
+    trigger_seen = false;
+    busy_us = time_us_32();
 }
 
 bool opengate_builtin_take_elf_done(uint32_t quiet_us) {
     if (!elf_done || (time_us_32() - last_req_us) < quiet_us)
         return false;
     elf_done = false;
+    return true;
+}
+
+bool opengate_builtin_stalled(bool armed, bool busy) {
+    if (!req_seen)
+        return false;
+    /* Read the core 1 timestamp first: taken after now, it could be newer. */
+    uint32_t req = last_req_us;
+    uint32_t now = time_us_32();
+    if (busy)
+        busy_us = now;
+    uint32_t idle = now - req;
+    if (now - busy_us < idle)
+        idle = now - busy_us;
+    uint32_t limit = !armed ? STALL_LOADER_US :
+                     trigger_seen ? STALL_AFTER_TRIGGER_US : STALL_NO_TRIGGER_US;
+    if (idle < limit)
+        return false;
+    opengate_log_note(!armed ? "STALL: boot.irx was read, but BOOT.ELF was not finished" :
+                      trigger_seen ? "STALL: trigger page was read, but the exploit did not start" :
+                      "STALL: trigger page was never read");
     return true;
 }
 
@@ -293,6 +328,9 @@ int opengate_builtin_write(uint32_t page, const void *data) {
  *   '.'          -> all 512 data bytes of ELF page 0-3 were clocked out */
 void __not_in_flash_func(opengate_builtin_note_request)(uint32_t page) {
     last_req_us = time_us_32();
+    if (page == OPENGATE_ECC_TRIGGER_PAGE)
+        trigger_seen = true;
+    req_seen = true;
     if (page == OPENGATE_HANDOVER_PAGE) {
         elf_done = true;
         return;
@@ -495,10 +533,17 @@ static void oglog_drain(void) {
 }
 
 static void oglog_write_out(void) {
-    if (log_fd < 0 || log_len == 0)
+    if (log_len == 0)
         return;
-    sd_write(log_fd, log_text, log_len);
-    sd_flush(log_fd);
+#ifdef OPENGATE_USB_LOG
+    /* Core 0, card bus quiet: printing does not disturb the boot. Dropped when
+     * no terminal is attached to the CDC port. */
+    printf("%.*s", (int)log_len, log_text);
+#endif
+    if (log_fd >= 0) {
+        sd_write(log_fd, log_text, log_len);
+        sd_flush(log_fd);
+    }
     log_len = 0;
 }
 

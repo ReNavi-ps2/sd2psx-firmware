@@ -6,6 +6,16 @@ IOP_OBJS = src/main.o src/imports.o
 IOP_CFLAGS += -std=gnu99 -Os -fomit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables
 IOP_OPTFLAGS = -Os -fomit-frame-pointer -fno-asynchronous-unwind-tables -fno-unwind-tables
 IOP_DBGINFOFLAGS =
+ifdef NO_MMCE
+IOP_CFLAGS += -DOPENGATE_NO_MMCE
+endif
+
+all: $(IOP_BIN)
 
 include $(PS2SDK)/samples/Makefile.pref
 include $(PS2SDK)/samples/Makefile.iopglobal
+
+clean:
+	rm -rf obj boot.irx boot.notiopmod.elf boot.notiopmod.stripped.elf
+
+.PHONY: all clean

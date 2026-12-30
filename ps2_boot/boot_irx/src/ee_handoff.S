@@ -29,9 +29,11 @@ _start:
 .org 0x20
 kernel_syscall_hook:
     # Kernel-mode syscall hook (called with EXL=1 via ROM0:KERNEL SyscallTable).
-    # $sp+8 holds the saved user/kernel return EPC.
-    # If EPC >= 0x80000000 (ISR/kernel calling iSignalSema etc.), pass through.
-    lw $t0, 8($sp)
+    # Kernel dispatcher frames (same in all 102 dumped BootROMs), $v1 = syscall * 4:
+    #   syscall n  : 4($sp) = caller $sp, 8($sp) = return EPC
+    #   syscall -n : 4($sp) = return EPC (kernel address), 8($sp) not written
+    # A negative 4($sp) therefore means an interrupt handler or kernel caller: pass through.
+    lw $t0, 4($sp)
     nop
     bltz $t0, isr_passthrough
     nop
@@ -61,9 +63,8 @@ kernel_syscall_hook:
 isr_passthrough:
     # Dispatch original syscall handler saved at 0xA1F00110..0xA1F0015F.
     lui $t2, 0xa1f0
-    andi $t1, $v1, 3
-    sll $t1, $t1, 2
-    srl $t3, $v1, 2
+    andi $t1, $v1, 0xc
+    srl $t3, $v1, 4
     li $t4, 0x01
     beq $t3, $t4, p_s0
     li $t4, 0x05
@@ -222,7 +223,7 @@ sdk_entry:
     la $t0, mini_loader
     lui $t1, 0x0008
     ori $t1, $t1, 0x4000
-    li $t2, 24
+    li $t2, (mini_loader_end - mini_loader) / 4
 copy_loader:
     lw $t3, 0($t0)
     addiu $t0, $t0, 4

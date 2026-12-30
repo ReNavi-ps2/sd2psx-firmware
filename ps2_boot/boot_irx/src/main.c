@@ -366,13 +366,12 @@ static void boot_worker(void *arg) {
         return;
 
 #ifndef OPENGATE_NO_MMCE
-    int mmce_result = mmce_open();
-    if (mmce_result != 0) {
-        READ_RAW_PAGE(0, 0, OPENGATE_HANDOVER_PAGE, marker);
-        return;
-    }
+    /* No XSIO2MAN or no MMCE answer: the card serves the same ELF as raw pages. */
+    int use_mmce = mmce_open() == 0;
+    if (!use_mmce)
+        mmce_port = 2u;
     int loaded = load_elf(release);
-    if (mmce_finish(loaded) < 0 && loaded >= 0)
+    if (use_mmce && mmce_finish(loaded) < 0 && loaded >= 0)
         loaded = -3;
 
     /* Signal RP2040 deterministically to hand over to the normal card. */
