@@ -1,105 +1,81 @@
-# OpenGate
+# sd2psx firmware with OpenGate for ReNavi
 
-[![Ko-fi](https://img.shields.io/badge/Ko--fi-amxcs-ff5e5b?logo=kofi&logoColor=white)](https://ko-fi.com/amxcs)
+Firmware for the **sd2psx** memory card emulator, based on
+[sd2psXtd](https://github.com/sd2psXtd/firmware) and
+[amxcs/OpenGate](https://github.com/amxcs/OpenGate). It adds a **built-in boot
+card**: the PS2 starts `PSBBN/BB_MMCE.ELF` (the ReNavi loader) straight from the
+microSD card. No exploit has to be installed on a memory card.
 
-OpenGate is a firmware for the **sd2psx** memory card emulator, based on
-[sd2psXtd](https://github.com/sd2psXtd/firmware) 1.5.0. It adds a **built-in
-boot card**: the PS2 boots your homebrew launcher straight from the SD card,
-with no exploit installed on a memory card and nothing else to set up on the
-console.
+> **Status:** the boot chain passes in an emulator on 80 BootROM dumps
+> (1.10–2.50). It has **not been confirmed on a real console yet**.
 
-The built-in card is presented again on **every** console start:
+The built-in card appears on every power-on and reset, before the PS2 logo.
+After the loader has been read, or if the boot fails, your normal card comes
+back to the slot by itself.
 
-- cold boot (power on)
-- reset button, from the menu
-- reset button, from inside a PS1 or PS2 game
+## Differences from amxcs/OpenGate
 
-After the launcher has been loaded, OpenGate switches back to your normal
-card, so saves, Game ID switching and the other sd2psXtd features keep
-working as usual.
+| | amxcs/OpenGate | This branch |
+| --- | --- | --- |
+| File to boot | `BOOT/BOOT.ELF`, any launcher | `PSBBN/BB_MMCE.ELF` only |
+| `argv[0]` | `mc0:/BOOT/BOOT.ELF` | `mmce0:/PSBBN/BB_MMCE.ELF` |
+| BootROM support | table of known versions | addresses are found at run time |
+| Built-in card | 64 MB | 8 MB |
 
-The exploit runs very early, **before the PS2 boot logo (splash screen)**, so
-that screen is skipped and your launcher comes up directly.
-
-Detailed documentation on architecture, page map, BootROM compatibility, building, and PCSX2 testing is in [OPENGATE.md](OPENGATE.md).
-
-OpenGate has been tested and confirmed working with **BIOS 1.50, 1.60, 2.00, 2.20 and 2.30**.
-
-Support for **BIOS 1.10, 1.20, 1.70, 1.90 and 2.50**
-is expected soon.
-
-## What you need
-
-- An sd2psx with a microSD card
-- `sd2psx.uf2` from the [Releases](../../releases) page, or your own build
-  (see [Building](#building))
-- The ELF you want to boot, saved on the SD card as `BOOT/BOOT.ELF`:
-
-  ```
-  SD card
-  └── BOOT/
-      └── BOOT.ELF
-  ```
+If you want to start OPL, wLaunchELF or PS2BBL, use the original OpenGate.
 
 ## Installation
 
-1. **Flash the firmware.** Hold the sd2psx button while you connect it to
-   your computer over USB. A drive named `RPI-RP2` appears. Copy
-   `sd2psx.uf2` to it. The device restarts with the new firmware.
-2. **Copy your ELF** to the SD card as `BOOT/BOOT.ELF`.
-3. Insert the sd2psx in memory card slot 1 and turn on the console.
+1. Put the files on the microSD card:
 
-## Recommended setup
+   ```
+   SD card
+   ├── BOOT/              (optional, for the boot log)
+   └── PSBBN/
+       ├── BB_MMCE.ELF
+       └── psbbn.img
+   ```
 
-I recommend **[PS2BBL Extended](https://github.com/saildot4k/PlayStation2-Basic-BootLoader-Extended)** from the **SD2PSX / PSxMemCard Gen 1/2 SD Card**
-package: [MMCE-ALL.7z](https://downloads.ps2homebrewstore.com/MMCE-ALL.7z).
-Use its PS2BBLE[^1] as `BOOT/BOOT.ELF`, and enable the PS2 boot card in the sd2psx
-settings (PS2 autoboot). After PS2BBLE[^1] has started, OpenGate returns to the
-BOOT card, and PS2BBLE[^1] reads its configuration from there.
+2. Hold the sd2psx button while connecting it to the computer over USB. Copy
+   `sd2psx.uf2` to the `RPI-RP2` drive that appears.
+3. In the sd2psx settings, set the PS2 card type to **Retail**, also for
+   developer consoles (DTL-H).
+4. Insert the sd2psx in memory card slot 1 and turn on the console.
 
-If you want to keep the PS2 boot logo (splash screen), use
-[OSDMenu](https://github.com/pcm720/OSDMenu) as `BOOT/BOOT.ELF`: it boots the
-same way as the stock browser, with the splash screen shown.
+`BB_MMCE.ELF` is almost 5 MB, so the screen can stay black for several seconds
+while it loads.
 
-For disc fans: if you want an authentic OSDMenu, you can also use my version:
-`BOOT.ELF` from the [latest release](https://github.com/amxcs/OpenGate/releases/latest).
-As a bonus, burned discs start instantly and a few screen flickers are gone
-(it uses a custom disc loader).
+## Supported consoles
 
-Booting burned discs requires [Force Unlock V2](https://github.com/amxcs/MechaPwn-v2-unofficial/releases/tag/force-unlock-v2-r1) to be installed.
+| BootROM | Support |
+| --- | --- |
+| 1.10–2.50, retail and developer (DTL-H) | Expected to work |
+| Arcade (`0100TZ`) | Probably, not fully checked |
+| 1.00, 1.01, PSX DESR, PS3 | Not supported |
 
-## How it works
+How this was checked: [OPENGATE.md, section 6](OPENGATE.md#6-bootrom-compatibility-102-dumps).
 
-On start-up the console reads the built-in card and loads `BOOT/BOOT.ELF`
-from the SD card. When the file has been read completely, OpenGate switches
-back to the selected card. A real console reset brings the built-in card
-back; the console's own internal restarts (for example when a launcher or a
-game reloads the IOP) do not.
+## If it does not boot
 
-The full description is in [OPENGATE.md](OPENGATE.md).
+| Symptom | What to check |
+| --- | --- |
+| Black screen | `PSBBN/BB_MMCE.ELF` is on the SD card. `BOOT/BOOT.ELF` is not used |
+| The display says BOOT, but the card looks empty | The built-in card is still in the slot. Wait 15 seconds, or switch to another card and back |
+| Anything else | Use a build with the boot log: [OPENGATE.md, section 10](OPENGATE.md#10-boot-log) |
+
+Normal `.mcd` files contain no ECC data. That is fine: the firmware calculates it.
 
 ## Building
 
-OpenGate builds the same way as sd2psXtd. See the
-[sd2psXtd README](README.sd2psXtd.md) and the upstream documentation. Builds
-from an untagged commit report version `1.5.0-opengate`.
+See [OPENGATE.md, section 7](OPENGATE.md#7-building). General sd2psXtd features
+are described in [README.sd2psXtd.md](README.sd2psXtd.md).
 
 ## Credits
 
-- [sd2psXtd](https://github.com/sd2psXtd/firmware): the firmware OpenGate is based on
-- [sd2psx](https://github.com/sd2psx) by @xyzz: the original hardware and firmware
-- [PS2BBL Extended](https://github.com/saildot4k/PlayStation2-Basic-BootLoader-Extended): the recommended launcher
-- [OSDMenu](https://github.com/pcm720/OSDMenu) by pcm720: launcher that keeps the PS2 boot logo
-
-
+- [amxcs/OpenGate](https://github.com/amxcs/OpenGate): the exploit and the original boot card ([support the author](https://ko-fi.com/amxcs))
+- [sd2psXtd](https://github.com/sd2psXtd/firmware): the base firmware
+- [sd2psx](https://github.com/sd2psx) by xyzz: the original hardware and firmware
 
 ## License
 
 GPL-3.0, the same as sd2psXtd. See [LICENSE](LICENSE.txt).
-
-## Support
-
-If OpenGate was useful to you, you can
-[buy me a coffee](https://ko-fi.com/amxcs).
-
-[^1]: PlayStation 2 Basic BootLoader Extended

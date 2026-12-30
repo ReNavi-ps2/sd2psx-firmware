@@ -1,8 +1,10 @@
 # OpenGate — Built-in PS2 Bootloader for sd2psx-firmware
 
-OpenGate is a built-in virtual **8 MB** memory card (`16,384` pages) inside RP2040 firmware (`sd2psXtd` / `ReNavi`) for early loading of a user `BOOT.ELF` on PlayStation 2 without installing `FreeMcBoot` on a card.
+OpenGate is a built-in virtual **8 MB** memory card (`16,384` pages) inside RP2040 firmware (`sd2psXtd` / `ReNavi`) that starts an ELF on PlayStation 2 without installing `FreeMcBoot` on a card. On `sd2psx` the ELF is `PSBBN/BB_MMCE.ELF` from the microSD card; on a regular memory card it is stored in the card image. This document calls it `BOOT.ELF` in both cases.
 
-This branch (`opengate`) is synchronized with **ReNavi** (`sd2psx-firmware`) and reworked relative to `amxcs/OpenGate`: hardcoded `ROMVER` offset tables have been removed, all IOP/EE addresses are resolved dynamically by signature, donor `base_card_pages.bin` and `0x80000000` shadow pages have been removed in favor of a pure synthetic 8 MB generator, noisy SD debug logs are disabled by default, and flash usage is sharply reduced.
+Installation and first steps are in [README.md](README.md). **The boot chain has not been confirmed on a real console yet**, see section 6.
+
+This branch (`opengate-renavi`) is synchronized with **ReNavi** (`sd2psx-firmware`) and reworked relative to `amxcs/OpenGate`: hardcoded `ROMVER` offset tables have been removed, all IOP/EE addresses are resolved dynamically by signature, donor `base_card_pages.bin` and `0x80000000` shadow pages have been removed in favor of a pure synthetic 8 MB generator, noisy SD debug logs are disabled by default, and flash usage is sharply reduced.
 
 ---
 
@@ -77,7 +79,7 @@ A directory cluster and its FAT cluster are normally loaded in pairs, which woul
 
 ### 4.1. `ps2_boot/stage1.S`
 - Placed at `0x00008FE0` (`sysclib`).
-- Accepts caller return address `$t1` anywhere in `0x00040000..0x0007FFFF` ; the stack frame check matches `MCMAN 2.03` (BootROM `1.10–2.50`, retail, DEX and arcade), not `MCMAN 1.01`.
+- Accepts caller return address `$t1` anywhere in `0x00040000..0x0007FFFF`; the stack frame check matches `MCMAN 2.03` (BootROM `1.10–2.50`, retail, DEX and arcade), not `MCMAN 1.01`.
 - Contains absolute addresses, so it must be **linked** at `0x8FE0`, not just assembled.
 - Reads the raw page-reader target directly from the caller's `jal` instruction instead of a `ROMVER` table.
 - Dynamically locates the `sysmem` export table (`0x41c00000` + `"sysmem\0\0"`) and calls `AllocSysMemory` (ordinal 4).
@@ -91,8 +93,7 @@ A directory cluster and its FAT cluster are normally loaded in pairs, which woul
 - Scans `ROMDIR -> KERNEL -> SyscallTable` and DMAs `ee_handoff` plus 5 `SyscallTable` slices (`+0x010, +0x050, +0x0A0, +0x130, +0x190`) to EE RAM.
 
 ### 4.3. `ps2_boot/boot_irx/src/ee_handoff.S`
-- `_start` at `0x01EF0000`, `kernel_syscall_hook` at `0x81EF0020`.
-- Linked at `0x01EF0000`.
+- Linked at `0x01EF0000`: `_start` at `0x01EF0000`, `kernel_syscall_hook` at `0x81EF0020`.
 - Passes through calls from the kernel and from interrupt handlers (`4($sp)` in the dispatcher frame is a kernel address).
 - On the first user-space syscall, restores `SyscallTable` and executes `eret` to `0x01EF0000`.
 - Includes a pure-assembly `mini_loader` at `0x00084000` (no external `sdk_loader.bin` blob).
@@ -120,9 +121,10 @@ Two variants are built from the same source:
 
 | Behavior | `sd2psx` (MMCE) | Regular 8 MB Memory Card |
 | --- | --- | --- |
-| `BOOT.ELF` transport | **MMCE** (`XSIO2MAN >= 0x102`, large chunk reads from `sd:/PSBBN/BB_MMCE.ELF`); falls back to raw `86..16287` on BootROMs without `XSIO2MAN` | Always **raw `MCMAN` page reads** from pages `86..16287` |
-| Max `BOOT.ELF` size | Up to **29 MB** (via MMCE) | Up to **7.89 MB** (`16,162` pages) |
-| Handover (`page 16351`) | RP2040 switches Slot 1 back to your normal virtual card automatically after loading `BOOT.ELF` | No-op; card stays mounted as the boot card |
+| `BOOT.ELF` transport | **MMCE** (`XSIO2MAN >= 0x102`, large chunk reads from `sd:/PSBBN/BB_MMCE.ELF`); falls back to raw `86..16287` without `XSIO2MAN` or an MMCE answer | Always **raw `MCMAN` page reads** from pages `86..16287` |
+| `argv[0]` | `mmce0:/PSBBN/BB_MMCE.ELF` (`mmce1:` in slot 2) | `mc0:/BOOT/BOOT.ELF`. ReNavi loaders choose the root device by file name, so with this name they look for the hard disk |
+| Max `BOOT.ELF` size | Up to **29 MB** (via MMCE), **7.89 MB** as raw pages | Up to **7.89 MB** (`16,162` pages) |
+| Handover (`page 16351`) | RP2040 switches Slot 1 back to your normal virtual card automatically after loading `BOOT.ELF`, or when the boot stalls | No-op; card stays mounted as the boot card |
 | Saves & PS2 Browser | Full normal card in Slot 1 after boot; OpenGate re-arms on every cold boot / reset | Keep saves on **Slot 2** (or unplug after boot); browsing Slot 1 triggers the ECC page again |
 | ECC trigger (`page 51`) | Injected dynamically by RP2040 firmware (`ps2_mc_commands.c`) | Stored statically in flash; must be written using MCA raw 528-byte/page restore |
 | Updating `BOOT.ELF` | Replace `PSBBN/BB_MMCE.ELF` on the microSD card (`BOOT/BOOT.ELF` is not used by this branch) | Rebuild the 8 MB image with `make_pcsx2_mcd.py` and re-flash via MCA |
@@ -157,7 +159,7 @@ podman run --rm -v "$PWD":/src -w /src ghcr.io/sd2psxtd/sd2psxtd-dev:latest sh -
   'cmake -B /tmp/fw-build -DCMAKE_BUILD_TYPE=Release -DVARIANT=SD2PSX -G "Unix Makefiles" && cmake --build /tmp/fw-build -j4'
 ```
 
-Add `-DOPENGATE_DEBUG_LOGS=ON` to get `BOOT/OGLOG.TXT` on the SD card. A successful boot reads pages `51` (five times), `80..81`, `16316..16317`, `16340..16343`, `16288..`, `16330..16331`.
+For a build with the boot log see section 10.
 
 ### Host Unit Tests
 ```sh
@@ -167,6 +169,8 @@ sh tests/ps1/run_tests.sh && sh tests/mca/run_tests.sh && sh tests/extent_map/ru
 ---
 
 ## 8. Testing in PCSX2
+
+The fixed 8 MB layout has not been run in PCSX2 yet; the earlier runs only showed that the root directory is read. A run counts as successful when the ELF starts, not when the card is mounted.
 
 No physical memory card or `sd2psx` hardware is required. Generate an **8 MB** raw `.ps2` image (`8,650,752` bytes, 528 bytes/page: 512 data + 16 ECC/spare):
 
@@ -184,7 +188,7 @@ Upstream `PCSX2-magicgate-arm64.app` originally hardcoded `readAndDecryptKeyStor
 > **Card size requirement:** OpenGate uses a synthetic **8 MB** layout (`16,384` pages), so it fits directly on standard **official 8 MB Sony PS2 memory cards**.
 
 ### Step 1 — Download or build the 8 MB image
-- Download `opengate-8mb-card.zip` from **GitHub Actions** artifacts / **Releases** (contains the lean `OPENGATE_NO_MMCE` `opengate-8mb-base.bin` + `make_pcsx2_mcd.py`), **or**
+- Download `opengate-8mb-card.zip` from **GitHub Actions** artifacts / **Releases** (contains `opengate-8mb-mc-base.bin`, the `OPENGATE_NO_MMCE` image, `opengate-8mb-mmce-base.bin` and `make_pcsx2_mcd.py`). Both base images contain no ELF and are only useful for tests; images made before commit `24ebeb6` do not boot, **or**
 - Build directly with your `BOOT.ELF` (max **7.89 MB** on a physical 8 MB card; pass `--mmce` only if you want the MMCE build instead):
 
 ```sh
@@ -198,10 +202,44 @@ python3 ps2_boot/make_pcsx2_mcd.py opengate-8mb-base.bin
 ```
 
 ### Step 2 — Flash with Memory Card Annihilator (MCA)
-1. Copy `opengate-8mb.bin` to a USB drive (`mass:/`).
+1. Copy `opengate-8mb.bin` to a USB drive.
 2. Launch **Memory Card Annihilator (MCA)** on a PS2 with existing homebrew access (e.g. `wLaunchELF`, `FreeDVDBoot`, `FreeMcBoot`).
 3. Select the target **8 MB** memory card slot → **Restore MC image** → choose `opengate-8mb.bin`.
 4. **Important:** You must use raw image restore (528 bytes/page) so MCA writes the custom ECC bytes on page `51`. Copying files via the PS2 Browser or `wLaunchELF` will **not** work.
 
 ### Recovery
 The card is not damaged physically. To return it to normal use at any time, format it with **Memory Card Annihilator (MCA)**.
+
+---
+
+## 10. Boot Log
+
+The normal, `-debug` and GitHub Actions builds contain no OpenGate log. Build the firmware (section 7) with one of these options added to the `cmake` command:
+
+| Option | Where the log goes |
+| --- | --- |
+| `-DOPENGATE_DEBUG_LOGS=ON` | `BOOT/OGLOG.TXT` on the SD card. The `BOOT` folder must exist, otherwise the file is `OGLOG.TXT` in the root |
+| `-DOPENGATE_USB_LOG=ON` | the same file and the USB serial port |
+
+For the USB port, turn MCA mode off in the sd2psx settings, connect the sd2psx to the computer and open the terminal before switching the console on. The text is written only while the card is idle, so it arrives in portions. Lines printed before the terminal was opened are only in the file.
+
+A successful boot looks like this (`OG` lines are reads from the built-in card):
+
+| Pages | Stage |
+| --- | --- |
+| root directory, then `51` five times | the card is read, the ECC error is delivered |
+| `80..81`, `16316..16317` | the exploit works, `stage1` is loaded |
+| `16340..16343` | `stage1` runs and loads `stage2` |
+| `16288..16308`, `16330..16331` | `stage2` loads `boot.irx` and the `sysclib` backup |
+| `86..` | only when the ELF is read as raw pages; an MMCE load is not listed page by page |
+| `16351` | the ELF was read, or could not be loaded |
+| `switching back to the normal card` | the normal card returns to the slot |
+
+When something is wrong, the log contains one of these lines:
+
+| Line | Meaning |
+| --- | --- |
+| `BOOT.ELF: MISSING` | `PSBBN/BB_MMCE.ELF` was not found on the SD card or is larger than 29 MB |
+| `STALL: trigger page was never read` | the console did not walk the root directory to the end |
+| `STALL: trigger page was read, but the exploit did not start` | the cache was in a different state, or this `MCMAN` is not supported |
+| `STALL: boot.irx was read, but BOOT.ELF was not finished` | the loader hung on the IOP or the EE did not answer |
