@@ -3,6 +3,16 @@
 .text
 .globl _start
 
+# Checkpoint for the boot log: reads an empty page of the boot card (names are in
+# src/ps2/opengate_builtin.c). Needs the restored memcpy to be out of the I-cache.
+.macro mark page
+    move $a0,$zero
+    move $a1,$zero
+    li $a2,\page
+    jalr $s4
+    addiu $a3,$s0,0x5400
+.endm
+
 _start:
     # RUNNING IN ALLOCATED RAM AT $s0 IN UNCACHED SEGMENT (0xA0000000 | $s0)
     # Inputs: $s0 = buffer, $s4 = RAW_READER, $sp = stack (0x60c($sp) = active desc)
@@ -122,14 +132,9 @@ next_desc:
     # 6. FIND LOADCORE -> GetLibraryEntryTable() (head of live iop_library_t list)
     li $t0,0x0800
     li $t1,0x8000
-    lui $t2,0x41c0
-    lui $t3,0x616f         # "load" -> 0x64616f6c
-    ori $t3,$t3,0x646c
-    lui $t4,0x6f63         # "core" -> 0x65726f63
-    ori $t4,$t4,0x6572
-    # Note little-endian exact words:
-    li $t3,0x64616f6c
-    li $t4,0x65726f63
+    lw $t2,0x604($sp)      # LOADCORE is registered second: it points to SYSMEM
+    li $t3,0x64616f6c      # "load"
+    li $t4,0x65726f63      # "core"
 find_loadcore:
     lw $t5,0($t0)
     lw $t6,12($t0)
@@ -157,6 +162,10 @@ found_loadcore:
 
     # Resolve FlushIcache (loadcore #4)
     lw $s1,36($s2)         # save FlushIcache directly into $s1
+    nop
+    jalr $s1               # the I-cache may still hold stage1 in place of memcpy
+    nop
+    mark 16360
 
     # Helper macro to resolve export ($a0=name_lo, $a1=name_hi, $a2=ordinal) -> $v0
     # Resolve sifman #7 (sceSifSetDma), #8 (sceSifDmaStat), #22 (sceSifSetMSFlag)
@@ -193,6 +202,7 @@ found_loadcore:
     beqz $v0,fail_stop
     nop
     lw $t0,64($v0)         # ordinal 11: 20 + 11*4 = 64 -> sceSifRemoveCmdHandler
+    nop                    # load delay
     sw $t0,0x64c($sp)
     # Decode sys_table pointer from fn11[2] (lui) + fn11[3] (lw)
     lw $t1,8($t0)
@@ -203,9 +213,9 @@ found_loadcore:
     nop
     lw $t2,24($t1)         # sys_table[3].handler (0x80000003)
     lw $t3,28($t1)         # sys_table[3].hdata
-    sw $s4,0x51e0($s0)     # arg[0] = raw_reader
-    sw $t2,0x51e4($s0)     # arg[1] = old_handler
-    sw $t3,0x51e8($s0)     # arg[2] = old_hdata
+    sw $s4,0x800+CONFIG_OFFSET+8($s0)     # arg[0] = raw_reader
+    sw $t2,0x800+CONFIG_OFFSET+12($s0)     # arg[1] = old_handler
+    sw $t3,0x800+CONFIG_OFFSET+16($s0)     # arg[2] = old_hdata
 
     # Resolve modload #10 (LoadModuleBuffer), #8 (StartModule)
     li $a0,0x6c646f6d      # "modl"
@@ -283,6 +293,7 @@ find_sct:
     bne $t7,$t4,next_sct
     nop
     lw $t6,12($t1)
+    nop                    # load delay
     srl $t7,$t6,16
     beq $t7,$t5,found_sct
     nop
@@ -392,6 +403,7 @@ zero_loop:
     nop
     jalr $t9
     nop
+    mark 16361
     li $s6,20000
 submit_dma:
     addiu $a0,$sp,0x640
@@ -438,6 +450,7 @@ dma_wait_loop:
 dma_done:
     jalr $s1               # FlushIcache
     nop
+    mark 16362
     li $a0,0x80000003
     lw $t9,0x64c($sp)      # sceSifRemoveCmdHandler
     nop
@@ -451,19 +464,21 @@ dma_done:
     blez $v0,fail_stop
     nop
     move $s7,$v0
+    mark 16363
     move $a0,$s7
-    li $a1,12              # 12 bytes: { raw_reader, old_handler, old_hdata }
-    addiu $a2,$s0,0x51e0
-    move $a3,$zero
-    addiu $t0,$sp,0x644
-    sw $zero,0($t0)
-    sw $t0,16($sp)
+    # StartModule(id, name = "", arglen = 0, args = "", &result)
+    addiu $a1,$sp,0x644
+    sw $zero,0($a1)
+    move $a2,$zero
+    move $a3,$a1
+    sw $a1,16($sp)
     lw $t9,0x654($sp)      # StartModule
     nop
     jalr $t9
     nop
     bltz $v0,fail_stop
     nop
+    mark 16364
     lw $ra,0x600($sp)
     lw $s0,0x608($sp)
     lw $s1,0x60c($sp)

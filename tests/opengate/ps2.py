@@ -225,19 +225,19 @@ class Iop:
         return address
 
     def _libraries(self):
-        """Export tables in low memory, where stage2 and boot.irx look them up."""
-        self._table(0x1000, 0x41C00000, "sysmem")
+        """Registered export tables: loadcore has replaced their magic with the previous table."""
+        last = self._table(0x1000, 0, "sysmem")
+        last = self._table(0x1E00, last, "loadcore")
         # sceSifRemoveCmdHandler: stage2 decodes its first instructions to find the handler table
         self.write(0x1400, struct.pack("<6I", 0, 0, 0x3C080000, 0x8D081500, 0x03E00008, 0))
         self.write(0x1500, struct.pack("<I", 0x1600))
         self.write(0x1618, struct.pack("<II", 0xAAAA0, 0xBBBB0))
-        last = self._table(0x1800, 0, "thbase")
+        last = self._table(0x1800, last, "thbase")
         last = self._table(0x1900, last, "modload")
         last = self._table(0x1A00, last, "sifcmd", f11=0x1400)
         last = self._table(0x1B00, last, "sifman")
         last = self._table(0x1C00, last, "intrman")
         self.list_head = self._table(0x1D00, last, "sio2man", version=0x102)
-        self._table(0x1E00, 0x41C00000, "loadcore")
 
     def hide_sio2man(self):
         """Variant without XSIO2MAN: boot.irx has to read the ELF as raw pages."""
@@ -301,7 +301,10 @@ class Iop:
         return 5
 
     def modload_8(self):
-        self.module["args"] = self.read(self.arg(2), self.arg(1))
+        """StartModule(id, name, arglen, args, result): argv holds copies of the strings."""
+        self.module["argv"] = [self.text(self.arg(1))]
+        check(self.arg(2) == 0, "StartModule is called with arguments")
+        check(self.arg(4) & 3 == 0 and self.arg(4), "StartModule has no place for the result")
 
     # string functions for the model mcman; memcpy is the one stage1 replaces
     def install_sysclib(self, original):
@@ -423,11 +426,14 @@ class Iop:
 
     # the OpenGate module
     def run_boot_irx(self, irx):
-        check(irx.startswith(self.module["irx"]), "boot.irx is damaged in IOP RAM")
-        image = relocate(irx, 0x100000)
+        loaded, config = self.module["irx"], irx.index(b"OGCONFIG") + 8
+        self.module["config"] = struct.unpack_from("<3I", loaded, config)
+        check(irx.startswith(loaded[:config] + bytes(12) + loaded[config + 12:]), "boot.irx is damaged in IOP RAM")
+        image = relocate(irx[:config] + loaded[config:config + 12] + irx[config + 12:], 0x100000)
         self.link(image, 0x100000)
-        self.write(0x1F8000, self.module["args"])
-        result = self.call(0x100000 + u32(irx, 24), len(self.module["args"]), 0x1F8000, what="boot.irx _start")
+        argv = self.module["argv"]
+        self.write(0x1F8000, struct.pack("<II", 0x1F8010, 0) + bytes(8) + argv[0] + b"\0")
+        result = self.call(0x100000 + u32(irx, 24), len(argv), 0x1F8000, what="boot.irx _start")
         check(result == 0 and "thread" in self.module, "boot.irx did not start its thread")
         self.call(self.module["thread"][2], 0, what="boot.irx thread")
 
@@ -449,18 +455,20 @@ class Ee:
         self.u.reg_write(REG[n], value | (0xFFFFFFFF00000000 if value & 0x80000000 else 0))
 
     def check_hook(self, table, original):
-        """The syscall table hook: passes kernel callers through, then takes over the first user syscall."""
+        """The syscall table hook: passes interrupt and kernel callers through, takes over the first user syscall."""
         patched = sorted(n for n in range(0x80) if u32(self.ram, table + 4 * n) == self.HOOK)
         wanted = [n for first in (0x04, 0x14, 0x28, 0x4C, 0x64) for n in range(first, first + 4)]
         check(patched == wanted, "patched syscalls: %s" % patched)
-        frame = 0x80000
+        # The code after the two calls through the table, same in all boot ROMs: 0x304 and 0x360.
+        frame, user, interrupt = 0x80000, 0x80070000, 0x80070020
+        self.ram[0x70000:0x70004], self.ram[0x70020:0x70024] = bytes.fromhex("0800ba8f"), bytes.fromhex("0400ba8f")
 
-        def enter(number, word4):
+        def enter(number, word4, back):
             self.ram[frame + 4:frame + 12] = struct.pack("<II", word4, 0x00101234)
             self.reg(V1, number * 4)
             self.reg(SP, 0x80000000 | frame)
-            self.reg(RA, 0x80070000)
-            stop = {0x80070000, u32(original, 4 * number)}
+            self.reg(RA, back)
+            stop = {back, u32(original, 4 * number)}
             seen = []
 
             def code(uc, address, _size, _data):
@@ -473,8 +481,10 @@ class Ee:
             check(seen, "the syscall hook hangs")
             return seen[0]
         for number in wanted:
-            check(enter(number, 0x80012345) == u32(original, 4 * number), "kernel syscall -0x%x is not passed through" % number)
-        check(enter(0x64, 0x01FFF000) == 0x80070000, "the user syscall is not taken over")
+            for what, word4, back in (("interrupt", 0x80012345, interrupt), ("user interrupt handler", 0x00258744, interrupt),
+                                      ("kernel thread", 0x80012345, user)):
+                check(enter(number, word4, back) == u32(original, 4 * number), "%s: syscall 0x%x is not passed through" % (what, number))
+        check(enter(0x64, 0x01FFF000, user) == user, "the user syscall is not taken over")
         check(u32(self.ram, frame + 8) == 0x01EF0000, "the syscall does not return to ee_handoff")
         check(self.ram[table:table + 0x200] == original, "the syscall table is not restored")
 

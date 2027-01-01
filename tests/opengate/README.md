@@ -20,9 +20,9 @@ are only read.
 | `stage1`, `stage2`, `boot.irx`, `ee_handoff` | The generated files of the repository, executed as MIPS code |
 | `mcman` | Without a BIOS: `mcman` of ps2sdk with the ECC bug of the boot ROM (`mcman/`). With `--roms`: `XMCMAN` and `SYSCLIB` of each dump |
 | SIO2 | Register level model; every transaction goes to the firmware code byte by byte |
-| IOP kernel, SIF, EE kernel | Stubs that check their arguments |
+| IOP kernel, SIF, EE kernel | Stubs that check their arguments. Library tables look as `LOADCORE` leaves them, `StartModule` and the syscall dispatcher behave as in the boot ROM |
 | MagicGate | Always accepted |
-| Timing | Not modelled |
+| Timing, IOP load delay, caches | Not modelled. `ps2_boot/Makefile` checks the loaders for load delay faults |
 
 There are free PS2 BIOS projects, but the one we checked (OpenPS2BIOS 0.8) has
 no memory card driver, so it has nothing this exploit could run on.
@@ -44,4 +44,6 @@ listed is tested when its modules are identical to those of a listed one;
 otherwise it is skipped with a message.
 
 A pass does not replace a run on a console: signal timing, card authentication
-and the behaviour of OSDSYS are not covered.
+and the behaviour of OSDSYS are not covered. To run the chain with the real
+Sony modules, start the BIOS in PCSX2 with an image made by
+`ps2_boot/make_pcsx2_mcd.py` as a file memory card.

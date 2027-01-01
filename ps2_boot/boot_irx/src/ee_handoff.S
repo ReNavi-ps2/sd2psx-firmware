@@ -32,7 +32,15 @@ kernel_syscall_hook:
     # Kernel dispatcher frames (same in all 102 dumped BootROMs), $v1 = syscall * 4:
     #   syscall n  : 4($sp) = caller $sp, 8($sp) = return EPC
     #   syscall -n : 4($sp) = return EPC (kernel address), 8($sp) not written
-    # A negative 4($sp) therefore means an interrupt handler or kernel caller: pass through.
+    # Interrupt handlers use syscall -n. OSDSYS has its handlers in user memory, so their
+    # EPC looks like a user one; only the return address tells the two dispatchers apart:
+    #   syscall n  : 0($ra) = 0x8fba0008 (lw $k0, 8($sp))
+    #   syscall -n : 0($ra) = 0x8fba0004 (lw $k0, 4($sp))
+    lw $t0, 0($ra)
+    andi $t0, $t0, 8
+    beqz $t0, isr_passthrough
+    nop
+    # A negative caller $sp is a kernel thread: pass through too.
     lw $t0, 4($sp)
     nop
     bltz $t0, isr_passthrough
@@ -53,6 +61,9 @@ kernel_syscall_hook:
     lw $t4, 0x150($t2); lw $t5, 0x154($t2); lw $t6, 0x158($t2); lw $t7, 0x15c($t2)
     sw $t4, 0x190($t3); sw $t5, 0x194($t3); sw $t6, 0x198($t3); sw $t7, 0x19c($t3)
 
+    lui $t2, 0xb001             # MSFLAG bit 30: the hook took the syscall (boot log only)
+    lui $t4, 0x4000
+    sw $t4, -0xde0($t2)
     # Redirect kernel epilogue eret to user_entry (0x01EF0000).
     lui $t0, 0x01ef
     sw $t0, 8($sp)
@@ -61,6 +72,9 @@ kernel_syscall_hook:
     move $v0, $zero
 
 isr_passthrough:
+    lui $t2, 0xb001             # MSFLAG bit 29: the hook is reached (boot log only)
+    lui $t4, 0x2000
+    sw $t4, -0xde0($t2)
     # Dispatch original syscall handler saved at 0xA1F00110..0xA1F0015F.
     lui $t2, 0xa1f0
     andi $t1, $v1, 0xc

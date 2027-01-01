@@ -106,18 +106,19 @@ stage1_relocated:
     nop
     sll $s4,$s4,6
     srl $s4,$s4,4
-    # Dynamically locate SYSMEM export table (magic 0x41c00000 + "sysmem\0\0")
-    # and call AllocSysMemory (ordinal 4, offset 36).
+    # Find the SYSMEM export table and call AllocSysMemory (ordinal 4, offset 36).
+    # LOADCORE replaces the magic 0x41c00000 of a registered table with a pointer
+    # to the previous one. SYSMEM is the first, so the word is 0. Import tables
+    # with the same name keep their magic 0x41e00000.
     li $t1,0x0800
     li $t2,0x10000
-    lui $t3,0x41c0
     lui $t4,0x6d73
     ori $t4,$t4,0x7973     # "sysm" (little-endian: 's','y','s','m' = 0x6d737973)
     li $t5,0x6d65          # "em\0\0"
 find_sysmem:
     lw $t6,0($t1)
     nop
-    bne $t6,$t3,next_sysmem
+    bnez $t6,next_sysmem
     nop
     lw $t6,12($t1)
     lw $t7,16($t1)
@@ -132,6 +133,7 @@ next_sysmem:
     b relocated_halt
     nop
 found_sysmem:
+    sw $t1,0x604($sp)      # stage2 finds LOADCORE by it
     lw $t9,36($t1)         # AllocSysMemory (ordinal 4: 20 + 4*4 = 36)
     move $a0,$zero
     li $a1,0x6000

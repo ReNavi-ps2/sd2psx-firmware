@@ -21,8 +21,17 @@ IRX_ID("OpenGate_Boot", 2, 0);
 
 typedef int (*read_raw_page_t)(int port, int slot, uint32_t page, void *buf);
 
-static uint32_t og_raw, og_reboot_fn, og_reboot_data;
-#define READ_RAW_PAGE ((read_raw_page_t)og_raw)
+/* stage2 writes the three words after the magic into the module image before
+ * LoadModuleBuffer(). StartModule() can only pass strings. */
+static volatile struct {
+    char magic[8];
+    uint32_t raw, reboot_fn, reboot_data;
+} og_config __attribute__((aligned(16))) = { "OGCONFIG", 0, 0, 0 };
+#define READ_RAW_PAGE ((read_raw_page_t)og_config.raw)
+
+/* Checkpoint for the boot log, see oglog_page_name() in the firmware. */
+static uint8_t mark_buf[512] __attribute__((aligned(16)));
+#define MARK(page) READ_RAW_PAGE(0, 0, (page), mark_buf)
 
 #define EE_HANDOFF_SHIM       0x01EF0000u
 #define OPENGATE_HANDOVER_PAGE 16351u
@@ -358,19 +367,35 @@ static void boot_worker(void *arg) {
 
     /* Yield immediately via DelayThread so MCMAN returns to EE cleanly. */
     uint32_t tries = 0;
-    while (tries < 1000u && !(sceSifGetMSFlag() & EE_PAYLOAD_BEACON_BIT)) {
+    uint32_t seen = 0;
+    while (tries < 4000u && !(seen & EE_PAYLOAD_BEACON_BIT)) {
+        seen = sceSifGetMSFlag();
+        if (seen & EE_PAYLOAD_BEACON_BIT)
+            break;
         DelayThread(2000);
         ++tries;
     }
-    if (!(sceSifGetMSFlag() & EE_PAYLOAD_BEACON_BIT))
+    /* Not earlier: until the EE has stopped, MCSERV may use MCMAN at the same time. */
+    MARK(16365);
+    if (seen & 0x20000000u)
+        MARK(16366);
+    if (seen & 0x40000000u)
+        MARK(16367);
+    if (!(seen & EE_PAYLOAD_BEACON_BIT)) {
+        MARK(16369);
         return;
+    }
+    MARK(16368);
 
 #ifndef OPENGATE_NO_MMCE
     /* No XSIO2MAN or no MMCE answer: the card serves the same ELF as raw pages. */
     int use_mmce = mmce_open() == 0;
+    MARK(use_mmce ? 16370 : 16371);
     if (!use_mmce)
         mmce_port = 2u;
     int loaded = load_elf(release);
+    if (loaded < 0)
+        MARK(16372 - loaded);   /* 16373..16376: load_elf() returned -1..-4 */
     if (use_mmce && mmce_finish(loaded) < 0 && loaded >= 0)
         loaded = -3;
 
@@ -393,18 +418,16 @@ static void boot_worker(void *arg) {
     if (dma_one(release, 0x01F001C0u, 48) < 0)
         return;
 
-    if (og_reboot_fn)
-        sceSifAddCmdHandler(EE_REBOOT_CID, (void *)og_reboot_fn, (void *)og_reboot_data);
+    if (og_config.reboot_fn)
+        sceSifAddCmdHandler(EE_REBOOT_CID, (void *)og_config.reboot_fn, (void *)og_config.reboot_data);
     sceSifSetSMFlag(0x00008000u);
 }
 
 int _start(int argc, char *argv[]) {
-    if (argc < 12 || !argv)
+    (void)argc;
+    (void)argv;
+    if (og_config.magic[0] != 'O' || !og_config.raw)
         return MODULE_NO_RESIDENT_END;
-    const uint32_t *cfg = (const uint32_t *)argv;
-    og_raw = cfg[0];
-    og_reboot_fn = cfg[1];
-    og_reboot_data = cfg[2];
 
     sceSifSetMSFlag(0x8FF00000u);
 

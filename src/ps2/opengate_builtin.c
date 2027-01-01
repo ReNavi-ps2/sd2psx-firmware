@@ -388,7 +388,7 @@ void opengate_log_task(void) {}
 #define OGLOG_RING        2048u           /* power of two */
 #define OGLOG_TEXT_MAX    8192u
 #define OGLOG_QUIET_US    300000u
-#define OGLOG_WINDOW_US   90000000u       /* log core-1 events 90 s after mount */
+#define OGLOG_WINDOW_US   90000000u       /* log core-1 events for 90 s from the first one */
 #define OGLOG_FILE_MAX    (4u * 1024u * 1024u)
 
 enum { EV_REQ = 1, EV_DELIV = 2, EV_REQ_OTHER = 3 };
@@ -398,6 +398,7 @@ static volatile uint32_t ring_e[OGLOG_RING];
 static volatile uint32_t ring_head, ring_tail, ring_drop;
 static volatile bool log_armed;
 static uint32_t log_t0;
+static volatile uint32_t log_window;     /* time of the first event, 0 = none yet */
 static volatile uint32_t log_last_event;
 
 static int log_fd = -1;
@@ -413,7 +414,10 @@ static void __not_in_flash_func(oglog_push)(uint32_t ev) {
     if (!log_armed)
         return;
     uint32_t now = time_us_32();
-    if (now - log_t0 > OGLOG_WINDOW_US)
+    /* The card may wait for the console for any time, e.g. powered over USB. */
+    if (log_window == 0)
+        log_window = now | 1u;
+    if ((int32_t)(now - log_window) > (int32_t)OGLOG_WINDOW_US)
         return;
     uint32_t h = ring_head;
     if (h - ring_tail >= OGLOG_RING) {
@@ -462,6 +466,15 @@ static double oglog_sec(uint32_t t) {
 
 static const char *oglog_page_name(uint32_t page) {
     static char buf[24];
+    /* Checkpoints of stage2 and boot.irx: reads of empty pages. */
+    static const char *const marks[] = {
+        "stage2-libs", "stage2-dma-start", "stage2-dma-done", "stage2-irx-loaded",
+        "stage2-irx-started", "irx-thread", "ee-hook-irq", "ee-hook-user", "ee-ready",
+        "EE-NO-ANSWER", "mmce-open", "MMCE-NO-ANSWER", "ELF-ERR-0", "ELF-BAD",
+        "ELF-DMA-ERR", "ELF-READ-ERR", "ELF-NO-PAGE0",
+    };
+    if (page - OPENGATE_MARK_BASE_PAGE < sizeof(marks) / sizeof(marks[0]))
+        return marks[page - OPENGATE_MARK_BASE_PAGE];
     if (opengate_builtin_is_trace_page(page)) {
         static const char codes[] = "01........ABCDEFG...KLMNO0123456789ABCDEF";
         uint32_t i = page - OPENGATE_TRACE_DMA_START_PAGE;
@@ -575,6 +588,7 @@ static void oglog_session_start(void) {
     oglog_close_run();
     log_t0 = time_us_32();
     log_last_event = log_t0;
+    log_window = 0;
     ring_tail = ring_head;
     log_session++;
     oglog_printf("\n=== OpenGate session %lu (uptime %.3f s) ===\n", (unsigned long)log_session,

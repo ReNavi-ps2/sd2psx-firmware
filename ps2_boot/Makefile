@@ -35,6 +35,7 @@ $(O)/stage1.bin: stage1.S | $(O)
 	$(IOP_PREFIX)as -march=r3000 -EL -G0 $< -o $(O)/stage1.o
 	$(IOP_PREFIX)ld -EL -Ttext 0x00008FE0 -e _start $(O)/stage1.o -o $(O)/stage1.elf
 	$(IOP_PREFIX)objcopy -O binary -j .text $(O)/stage1.elf $@
+	python3 gen_inc.py hazards $@
 
 # stage2 runs at an address from AllocSysMemory: relative branches only, no relocations allowed.
 $(O)/stage2.bin: $(O)/boot.irx
@@ -43,6 +44,7 @@ $(O)/stage2.bin $(O)/stage2_mc.bin: stage2_trampoline.S $(O)/ee_handoff.bin gen_
 	$(IOP_PREFIX)as -march=r3000 -EL -G0 $$(python3 gen_inc.py defs $(filter %.irx,$^) $(O)/ee_handoff.bin) $< -o $(@:.bin=.o)
 	test -z "$$($(IOP_PREFIX)objdump -r $(@:.bin=.o) | grep R_MIPS)"
 	$(IOP_PREFIX)objcopy -O binary -j .text $(@:.bin=.o) $@
+	python3 gen_inc.py hazards $@
 
 $(SRC)/opengate_boot_irx.inc: $(O)/boot.irx
 	python3 gen_boot_irx_inc.py $< $@

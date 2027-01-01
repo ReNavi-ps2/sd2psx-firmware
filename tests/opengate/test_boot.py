@@ -179,11 +179,10 @@ def boot(options):
     result = iop.call(export(image, 21), 0, 0, what="McDetectCard2")
     check(result in (0, -1), "McDetectCard2 returned %d" % result)
     iop.call(export(image, 6), 0, 0, 0x1F7000, 1, what="McOpen")
-    check("args" in iop.module, "the exploit did not start; last pages read: %s" % iop.pages[-12:])
+    check("argv" in iop.module, "the exploit did not start; last pages read: %s" % iop.pages[-12:])
     check(iop.read(0x8FE0, 1024) == original, "SYSCLIB is not restored")
     table = [iop.word(descriptors + 16 * i + 4) for i in range(36)]
     check(table == [buffers + 1024 * i for i in range(36)], "the cache descriptors are not restored")
-    check(u32(iop.module["args"]) == export(image, 18), "wrong McReadPage address for boot.irx")
 
     # The EE runs its kernel from the same addresses as in ROM.
     kernel = rom_file(rom, "KERNEL")
@@ -195,9 +194,10 @@ def boot(options):
 
     before = len(iop.pages)
     iop.run_boot_irx(irx)
+    check(iop.module["config"][0] == export(image, 18), "wrong McReadPage address for boot.irx")
     check(iop.events[-1:] == ["SMFLAG 8000"], "boot.irx did not release the EE: %s" % iop.events)
     check("handler 80000003 aaaa0 bbbb0" in iop.events, "the reboot handler is not restored")
-    pages = iop.pages[before:]
+    pages = [page for page in iop.pages[before:] if page < 16360]   # without the boot log checkpoints
     if variant == "mmce":
         check(pages == [16351], "pages read besides the handover page: %s" % pages[:12])
     if not variant.startswith("card"):

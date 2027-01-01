@@ -6,8 +6,8 @@ Firmware for the **sd2psx** memory card emulator, based on
 card**: the PS2 starts `PSBBN/BB_MMCE.ELF` (the ReNavi loader) straight from the
 microSD card. No exploit has to be installed on a memory card.
 
-> **Status:** the boot chain passes in an emulator on 80 BootROM dumps
-> (1.10–2.50). It has **not been confirmed on a real console yet**.
+> **Status:** boots ReNavi on a real SCPH-70008 (BootROM 2.00). Other models
+> have only been checked in an emulator, on 80 BootROM dumps (1.10–2.50).
 
 The built-in card appears on every power-on and reset, before the PS2 logo.
 After the loader has been read, or if the boot fails, your normal card comes
@@ -49,7 +49,8 @@ while it loads.
 
 | BootROM | Support |
 | --- | --- |
-| 1.10–2.50, retail and developer (DTL-H) | Expected to work |
+| 2.00, SCPH-70008 | Works, checked on the console |
+| Other 1.10–2.50, retail and developer (DTL-H) | Expected to work |
 | Arcade (`0100TZ`) | Probably, not fully checked |
 | 1.00, 1.01, PSX DESR, PS3 | Not supported |
 

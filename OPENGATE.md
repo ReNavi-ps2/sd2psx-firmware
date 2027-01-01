@@ -2,7 +2,7 @@
 
 OpenGate is a built-in virtual **8 MB** memory card (`16,384` pages) inside RP2040 firmware (`sd2psXtd` / `ReNavi`) that starts an ELF on PlayStation 2 without installing `FreeMcBoot` on a card. On `sd2psx` the ELF is `PSBBN/BB_MMCE.ELF` from the microSD card; on a regular memory card it is stored in the card image. This document calls it `BOOT.ELF` in both cases.
 
-Installation and first steps are in [README.md](README.md). **The boot chain has not been confirmed on a real console yet**, see section 6.
+Installation and first steps are in [README.md](README.md). Confirmed on a real SCPH-70008 (BootROM 2.00, sd2psx, MMCE), see section 6.
 
 This branch (`opengate-renavi`) is synchronized with **ReNavi** (`sd2psx-firmware`) and reworked relative to `amxcs/OpenGate`: hardcoded `ROMVER` offset tables have been removed, all IOP/EE addresses are resolved dynamically by signature, donor `base_card_pages.bin` and `0x80000000` shadow pages have been removed in favor of a pure synthetic 8 MB generator, noisy SD debug logs are disabled by default, and flash usage is sharply reduced.
 
@@ -28,7 +28,7 @@ This branch (`opengate-renavi`) is synchronized with **ReNavi** (`sd2psx-firmwar
 flowchart TD
     A["PS2 BootROM (OSDSYS / XMCMAN / MCMAN)"] -->|"Reads virtual 8 MB card"| B["RP2040: opengate_builtin.c"]
     B -->|"Root directory walk (51 = ECC trigger, 80 = fake descriptors, 16316..16317 = stage1)"| C["stage1.S @ 0x00008FE0 (sysclib)"]
-    C -->|"Finds sysmem (0x41c00000 + 'sysmem') -> AllocSysMemory"| D["stage2_trampoline.S (pages 16340..16343)"]
+    C -->|"Finds sysmem (first registered library) -> AllocSysMemory"| D["stage2_trampoline.S (pages 16340..16343)"]
     D -->|"Restores 0x8FE0 from pages 16330..16331"| D
     D -->|"Finds mcman_initcache (0x2409ffff, 0x24080023) -> DESCRIPTORS/BUFFERS"| D
     D -->|"Walks the LOADCORE library list"| D
@@ -82,26 +82,29 @@ A directory cluster and its FAT cluster are normally loaded in pairs, which woul
 - Accepts caller return address `$t1` anywhere in `0x00040000..0x0007FFFF`; the stack frame check matches `MCMAN 2.03` (BootROM `1.10–2.50`, retail, DEX and arcade), not `MCMAN 1.01`.
 - Contains absolute addresses, so it must be **linked** at `0x8FE0`, not just assembled.
 - Reads the raw page-reader target directly from the caller's `jal` instruction instead of a `ROMVER` table.
-- Dynamically locates the `sysmem` export table (`0x41c00000` + `"sysmem\0\0"`) and calls `AllocSysMemory` (ordinal 4).
+- Finds the `sysmem` export table by its name and a zero first word, and calls `AllocSysMemory` (ordinal 4). `LOADCORE` replaces the magic `0x41c00000` of every registered table with a pointer to the previous one, so the magic cannot be searched for in a running system.
 
 ### 4.2. `ps2_boot/stage2_trampoline.S`
 - Reads `boot.irx` from pages `16288..` and the `0x8FE0` backup from pages `16330..16331`.
 - Restores the original 1,024 bytes of `sysclib` at `0x8FE0`.
 - Scans for `mcman_initcache` (`0x2409ffff, 0x24080023`) and decodes `DESCRIPTORS` and `BUFFERS` (36 cache entries).
 - Walks the `LOADCORE` library list (`GetLoadcoreInternalData()`) to locate active `intrman`, `sifman`, `sifcmd`, and `modload`.
+- Finds `LOADCORE` by its name and its pointer to `sysmem`.
 - Saves the `0x80000003` handler from `sifcmd` (ordinal 11).
+- Writes the page reader and this handler into `og_config` inside the `boot.irx` image, then calls `StartModule(id, "", 0, "", &result)`. `StartModule` can only pass strings.
+- The IOP has no load interlock: the instruction after a load must not use the loaded register. Emulators do not show this fault, so the Makefile checks `stage1` and `stage2` for it (`gen_inc.py hazards`).
 - Scans `ROMDIR -> KERNEL -> SyscallTable` and DMAs `ee_handoff` plus 5 `SyscallTable` slices (`+0x010, +0x050, +0x0A0, +0x130, +0x190`) to EE RAM.
 
 ### 4.3. `ps2_boot/boot_irx/src/ee_handoff.S`
 - Linked at `0x01EF0000`: `_start` at `0x01EF0000`, `kernel_syscall_hook` at `0x81EF0020`.
-- Passes through calls from the kernel and from interrupt handlers (`4($sp)` in the dispatcher frame is a kernel address).
+- Passes through calls from the kernel and from interrupt handlers. Handlers of `OSDSYS` are in user memory, so their return address looks like a user one; the hook tells them by the code at `$ra`: `lw $k0,8($sp)` after `syscall n`, `lw $k0,4($sp)` after `syscall -n` (same in all dumps).
 - On the first user-space syscall, restores `SyscallTable` and executes `eret` to `0x01EF0000`.
 - Includes a pure-assembly `mini_loader` at `0x00084000` (no external `sdk_loader.bin` blob).
 
 ### 4.4. `ps2_boot/boot_irx/src/main.c`
 Two variants are built from the same source:
-- **`OPENGATE_NO_MMCE` (regular 8 MB memory card, `6,185` B / 13 pages)**: strips `mmce_reader.h` and `mmce_transport.h`, skips MMCE probing/timeout and the `OPENGATE_HANDOVER_PAGE` read, and reads `BOOT.ELF` directly via `READ_RAW_PAGE` with the O(1) `elf_logical_to_phys()` mapping across pages `86..16287` (**7.89 MB**).
-- **MMCE (`sd2psx`, `10,297` B / 21 pages)**: opens `/PSBBN/BB_MMCE.ELF` through MMCE (`XSIO2MAN >= 0x102`, files up to 29 MB). Without `XSIO2MAN` or an MMCE answer it reads the same file as raw card pages. It passes `mmce0:`/`mmce1:/PSBBN/BB_MMCE.ELF` as `argv[0]` and reads `OPENGATE_HANDOVER_PAGE` (`16351`) once complete.
+- **`OPENGATE_NO_MMCE` (regular 8 MB memory card, `6,441` B / 13 pages)**: strips `mmce_reader.h` and `mmce_transport.h`, skips MMCE probing/timeout and the `OPENGATE_HANDOVER_PAGE` read, and reads `BOOT.ELF` directly via `READ_RAW_PAGE` with the O(1) `elf_logical_to_phys()` mapping across pages `86..16287` (**7.89 MB**).
+- **MMCE (`sd2psx`, `10,633` B / 21 pages)**: opens `/PSBBN/BB_MMCE.ELF` through MMCE (`XSIO2MAN >= 0x102`, files up to 29 MB). Without `XSIO2MAN` or an MMCE answer it reads the same file as raw card pages. It passes `mmce0:`/`mmce1:/PSBBN/BB_MMCE.ELF` as `argv[0]` and reads `OPENGATE_HANDOVER_PAGE` (`16351`) once complete.
 
 ### 4.5. RP2040 Firmware (`src/ps2/`, `sd2psx` only)
 - Only needed when running OpenGate from `sd2psx` (not used on a regular physical 8 MB card).
@@ -133,7 +136,15 @@ Two variants are built from the same source:
 
 ## 6. BootROM Compatibility (102 Dumps)
 
-The chain was executed in an emulator with the real `MCMAN`, `SYSCLIB` and `KERNEL` data of each BootROM: card detection, `stage1`, `stage2`, `boot.irx`, SIF DMA and `ee_handoff` up to the final `ExecPS2`, with the ELF compared byte by byte in EE memory. The card side was the firmware code itself, and the ELF was read over MMCE and as raw pages. The kernels and the other IOP modules were stubs, and timing and card authentication were not modelled, so **this is not a test on a console**. The test is in [tests/opengate](tests/opengate/README.md).
+The chain was executed in an emulator with the real `MCMAN`, `SYSCLIB` and `KERNEL` data of each BootROM: card detection, `stage1`, `stage2`, `boot.irx`, SIF DMA and `ee_handoff` up to the final `ExecPS2`, with the ELF compared byte by byte in EE memory. The card side was the firmware code itself, and the ELF was read over MMCE and as raw pages. The kernels and the other IOP modules were stubs, and timing and card authentication were not modelled, so this does not replace a test on a console: the first run on one found four more faults (library search, `StartModule` arguments, the syscall hook, load delays). The model now covers the first three, the build checks the last. The test is in [tests/opengate](tests/opengate/README.md).
+
+Runs with the real Sony modules:
+
+| System | Result |
+| --- | --- |
+| SCPH-70008, sd2psx, MMCE, `BB_MMCE.ELF` (4.9 MB) | ReNavi Linux boots; about 7 s from the first card read to the loaded ELF, the normal card returns |
+| PCSX2 with BootROMs 1.60 (39003), 1.90 (50009), 2.00, 2.20 (77004), 8 MB card image | the test ELF starts |
+| PCSX2 with DTL-H30002 | does not start: the exploit is not reached, reason not known yet |
 
 | Dumps | Result |
 | --- | --- |
@@ -230,7 +241,7 @@ The normal and `-debug` builds contain no OpenGate log. GitHub Actions also make
 | `-DOPENGATE_DEBUG_LOGS=ON` | `BOOT/OGLOG.TXT` on the SD card. The `BOOT` folder must exist, otherwise the file is `OGLOG.TXT` in the root |
 | `-DOPENGATE_USB_LOG=ON` | the same file and the USB serial port |
 
-For the USB port, turn MCA mode off in the sd2psx settings, connect the sd2psx to the computer and open the terminal before switching the console on. The text is written only while the card is idle, so it arrives in portions. Lines printed before the terminal was opened are only in the file.
+For the USB port, turn MCA mode off in the sd2psx settings, connect the sd2psx to the computer and open the terminal before switching the console on. The text is written only while the card is idle, so it arrives in portions. Lines printed before the terminal was opened are only in the file. Card reads are logged for 90 s from the first one, so the sd2psx can wait for the console on USB power.
 
 A successful boot looks like this (`OG` lines are reads from the built-in card):
 
@@ -240,6 +251,9 @@ A successful boot looks like this (`OG` lines are reads from the built-in card):
 | `80..81`, `16316..16317` | the exploit works, `stage1` is loaded |
 | `16340..16343` | `stage1` runs and loads `stage2` |
 | `16288..16308`, `16330..16331` | `stage2` loads `boot.irx` and the `sysclib` backup |
+| `16360..16364` | `stage2` checkpoints: libraries found, DMA started, DMA done, `boot.irx` loaded, `boot.irx` started |
+| `16365..16368` | `boot.irx` checkpoints: thread runs, EE hook called from an interrupt, EE hook called by the program, EE ready |
+| `16370` | the ELF is open over MMCE (`16371`: no MMCE answer, raw pages follow) |
 | `86..` | only when the ELF is read as raw pages; an MMCE load is not listed page by page |
 | `16351` | the ELF was read, or could not be loaded |
 | `switching back to the normal card` | the normal card returns to the slot |
@@ -251,4 +265,6 @@ When something is wrong, the log contains one of these lines:
 | `BOOT.ELF: MISSING` | `PSBBN/BB_MMCE.ELF` was not found on the SD card or is larger than 29 MB |
 | `STALL: trigger page was never read` | the console did not walk the root directory to the end |
 | `STALL: trigger page was read, but the exploit did not start` | the cache was in a different state, or this `MCMAN` is not supported |
-| `STALL: boot.irx was read, but BOOT.ELF was not finished` | the loader hung on the IOP or the EE did not answer |
+| `STALL: boot.irx was read, but BOOT.ELF was not finished` | the loader hung; the last checkpoint shows where |
+| `EE-NO-ANSWER` (`16369`) | the EE did not reach the loader in 8 s |
+| `ELF-BAD`, `ELF-DMA-ERR`, `ELF-READ-ERR`, `ELF-NO-PAGE0` (`16373..16376`) | the ELF is not valid, or could not be sent or read |
