@@ -218,7 +218,10 @@ static void evt_scr_main(lv_event_t *event) {
             ui_state = UI_STATE_MENU;
         }
         if (key == INPUT_KEY_PREV || key == INPUT_KEY_NEXT || key == INPUT_KEY_BACK || key == INPUT_KEY_ENTER) {
-            if (ui_state == UI_STATE_GAME_IMG) {
+            bool held = key == INPUT_KEY_BACK || key == INPUT_KEY_ENTER;
+            if (held && settings_get_mode(true) == MODE_PS2 && ps2_cardman_opengate_skip()) {
+                log(LOG_INFO, "OpenGate skipped\n");
+            } else if (ui_state == UI_STATE_GAME_IMG) {
                 ui_state = UI_STATE_MAIN;
             } else {
                 if (settings_get_mode(true) == MODE_PS1) {
@@ -278,7 +281,7 @@ static void update_main_header(void) {
 }
 
 /* Header and a bar under it while OpenGate has something to say. Redraws only on
- * a change: a display flush takes about 30 ms and delays the card. */
+ * a change: drawing takes time on the core that reads the SD card. */
 static void update_opengate_status(void) {
     static bool shown;
     static lv_point_t points[2];
@@ -549,7 +552,7 @@ void gui_init(void) {
         }
         if (settings_get_display_flipped())
             input_flip();
-        /* Both buttons held at start-up skip OpenGate, they do not open the menu. */
+        /* Buttons held at start-up skip OpenGate, they do not open the menu. */
         wait_button_release = input_is_any_down();
 
         lv_init();

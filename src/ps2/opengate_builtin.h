@@ -67,7 +67,7 @@ bool opengate_builtin_started(void);
 /* The card goes away unused: nothing to show. */
 void opengate_builtin_cancel(void);
 /* BB_MMCE.ELF has been read over MMCE up to this offset. */
-void opengate_builtin_elf_progress(uint64_t offset);
+void opengate_builtin_elf_progress(uint64_t offset, uint32_t start_us);
 /* Boot state for the screen, at most 16 characters; empty when there is nothing
  * to show. Returns the percentage of BB_MMCE.ELF read, or -1. Core 0. */
 int opengate_builtin_status(char *text, unsigned max);

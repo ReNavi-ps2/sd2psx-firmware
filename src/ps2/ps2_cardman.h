@@ -76,6 +76,8 @@ void ps2_cardman_opengate_notify_auth_reset(void);
 bool ps2_cardman_opengate_auth_pending(void);
 /* True while the next ps2_cardman_open() will mount the builtin card. */
 bool ps2_cardman_opengate_switch_pending(void);
+bool ps2_cardman_opengate_skip(void);
+bool ps2_cardman_opengate_skipped(void);
 /* Real-reset signature: a console boot probes the bus with a burst of ~22
  * transactions starting with 0x21, ~1.1 s before the 0xF3 auth reset. A user
  * reset has >= ~1.7 s of bus silence before that burst; the console's own IOP

@@ -123,7 +123,7 @@ void ps2_mmceman_task(void) {
 
     if (ps2_cardman_needs_update()
         && (mmceman_switching_timeout < time_us_64())
-        && !input_is_any_down()
+        && (!input_is_any_down() || ps2_cardman_opengate_skipped())
         && !mmceman_op_in_progress
         && ps2_card_backend_get()->idle()) {
 
@@ -132,7 +132,7 @@ void ps2_mmceman_task(void) {
         /* OpenGate: mounting the builtin happens while the console is rebooting
          * and will run a full auth anyway, so skip the 500 ms "card removed"
          * pause and the mcman ignore ramp. */
-        bool opengate_fast = ps2_cardman_opengate_switch_pending();
+        bool opengate_fast = ps2_cardman_opengate_switch_pending() || ps2_cardman_opengate_skipped();
 
         ps2_history_tracker_init();
 

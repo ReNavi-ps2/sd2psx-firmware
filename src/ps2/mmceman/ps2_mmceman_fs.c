@@ -141,9 +141,10 @@ void ps2_mmceman_fs_run(void)
                         bytes_in_chunk = CHUNK_SIZE;
 
                     //Read
+                    uint32_t start_us = time_us_32();
                     op_data.rv = sd_read(op_data.fd, (void*)op_data.buffer[op_data.head_idx], bytes_in_chunk);
                     if (op_data.fd == opengate_elf_fd && op_data.rv > 0)
-                        opengate_builtin_elf_progress(sd_tell64(op_data.fd));
+                        opengate_builtin_elf_progress(sd_tell64(op_data.fd), start_us);
 
                     //Failed to get requested amount
                     if (op_data.rv != (int)bytes_in_chunk) {
@@ -189,9 +190,10 @@ void ps2_mmceman_fs_run(void)
             //Check if reading beyond file size
             if (sd_tell64(op_data.fd) + CHUNK_SIZE <= op_data.filesize) {
                 op_data.read_ahead.pos = sd_tell64(op_data.fd);
+                uint32_t start_us = time_us_32();
                 op_data.rv = sd_read(op_data.fd, (void*)op_data.read_ahead.buffer, CHUNK_SIZE);
                     if (op_data.fd == opengate_elf_fd && op_data.rv > 0)
-                        opengate_builtin_elf_progress(sd_tell64(op_data.fd));
+                        opengate_builtin_elf_progress(sd_tell64(op_data.fd), start_us);
 
                 if (op_data.rv == CHUNK_SIZE) {
                     log(LOG_INFO, "Read ahead: %i\n", op_data.rv);

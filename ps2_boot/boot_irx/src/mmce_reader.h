@@ -7,10 +7,18 @@
 #include "mmce_transport.h"
 
 #define MMCE_CHUNK 16384u
+/* SIO2 clocks (24 MHz) between /ACK low and the next byte. The sd2psx pulls /ACK low only
+ * when the byte is ready, so the wait adds nothing but time. SCPH-70008, 1 MB, same sum in
+ * all cases: 0.91 s with 5 (MMCEMAN's value), 0.71 s with 0. */
+#define MMCE_ACK_WAIT 0u
+/* One read command of mmce_stream(). The firmware updates its screen only between commands,
+ * and each command costs a pass of its main loop. */
+#define MMCE_STREAM_CMD (256u * 1024u)
 
 static void (*rom_sio2_mc_init)(void);
 static void (*rom_sio2_reset)(void);
-static uint8_t mmce_cache[MMCE_CHUNK] __attribute__((aligned(64)));
+static uint8_t mmce_blocks[2][MMCE_CHUNK] __attribute__((aligned(64)));
+#define mmce_cache mmce_blocks[0]
 static uint32_t mmce_length, mmce_position, mmce_cache_base, mmce_cache_size;
 static int mmce_fd, mmce_active;
 
@@ -42,7 +50,7 @@ static void mmce_td_init(sio2_transfer_data_t *td) {
         p[i] = 0;
     /* Physical slot 1 is SIO2 port 2, slot 2 is port 3 */
     td->port_ctrl1[mmce_port] = 0xff020005u;
-    td->port_ctrl2[mmce_port] = 0x0005ffffu;
+    td->port_ctrl2[mmce_port] = 0x0000ffffu | (MMCE_ACK_WAIT << 16);
 }
 
 static int mmce_pio(uint8_t *tx, uint32_t nt, uint8_t *rx, uint32_t nr) {
@@ -59,6 +67,10 @@ static int mmce_pio(uint8_t *tx, uint32_t nt, uint8_t *rx, uint32_t nr) {
     return (result == 1 && !(td.stat6c & 0x8000u)) ? 0 : -1;
 }
 
+static __attribute__((noinline)) uint32_t mmce_be32(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
 static int mmce_seek(uint32_t offset, uint8_t whence) {
     uint8_t tx[9] = {0x8b, 0x44, 0xff, 0, 0, 0, 0, 0, 0}, rx[14];
     tx[3] = (uint8_t)mmce_fd;
@@ -72,8 +84,7 @@ static int mmce_seek(uint32_t offset, uint8_t whence) {
     rom_sio2_reset();
     if (result < 0 || rx[1] != 0xaa)
         return -1;
-    uint32_t pos = ((uint32_t)rx[9] << 24) | ((uint32_t)rx[10] << 16) |
-                   ((uint32_t)rx[11] << 8) | rx[12];
+    uint32_t pos = mmce_be32(rx + 9);
     if (pos > 0x7fffffffu)
         return -1;
     mmce_position = pos;
@@ -90,54 +101,62 @@ static int mmce_close(void) {
     return (result < 0 || rx[1] != 0xaa || rx[4] != 0) ? -1 : 0;
 }
 
-static int mmce_read(uint8_t *buffer, uint32_t size) {
+static int mmce_read_begin(uint32_t size) {
     uint8_t tx[10] = {0x8b, 0x42, 0xff, 0, 0, 0, 0, 0, 0, 0xff}, rx[10];
-    if (!size || size > MMCE_CHUNK || ((uint32_t)buffer & 3u))
-        return -1;
     tx[4] = (uint8_t)mmce_fd;
     tx[5] = size >> 24;
     tx[6] = size >> 16;
     tx[7] = size >> 8;
     tx[8] = size;
     rom_sio2_mc_init();
-    int result = mmce_pio(tx, 10, rx, 10);
-    if (result < 0 || rx[1] != 0xaa || rx[9] != 0) {
-        result = -1;
-        goto read_done;
+    return (mmce_pio(tx, 10, rx, 10) < 0 || rx[1] != 0xaa || rx[9] != 0) ? -1 : 0;
+}
+
+/* Starts the next packet, up to 4 KB; returns its size. */
+static uint32_t mmce_packet_start(sio2_transfer_data_t *td, uint8_t *buffer, uint32_t left) {
+    uint32_t elements = left / 256u;
+    mmce_td_init(td);
+    if (elements > 16u)
+        elements = 16u;
+    if (elements) {
+        for (uint32_t i = 0; i < elements; ++i)
+            td->regdata[i] = mmce_port | 0x40u | 0x20u | (256u << 18);
+        td->out_dma.addr = buffer;
+        td->out_dma.size = 64;
+        td->out_dma.count = elements;
+        left = elements * 256u;
+    } else {
+        td->regdata[0] = mmce_port | 0x40u | (left << 18);
+        td->out_size = left;
+        td->out = buffer;
     }
-    for (uint32_t done = 0; done < size;) {
-        sio2_transfer_data_t td;
-        mmce_td_init(&td);
-        uint32_t elements = (size - done) / 256u;
-        if (elements > 16u)
-            elements = 16u;
-        if (elements) {
-            for (uint32_t i = 0; i < elements; ++i)
-                td.regdata[i] = mmce_port | 0x40u | 0x20u | (256u << 18);
-            td.out_dma.addr = buffer + done;
-            td.out_dma.size = 64;
-            td.out_dma.count = elements;
-            done += elements * 256u;
-        } else {
-            uint32_t n = size - done;
-            td.regdata[0] = mmce_port | 0x40u | (n << 18);
-            td.out_size = n;
-            td.out = buffer + done;
-            done += n;
-        }
-        if (mmce_transfer(&td) != 1 || (td.stat6c & 0x8000u)) {
-            result = -1;
-            goto read_done;
-        }
+    mmce_start(td);
+    return left;
+}
+
+static int mmce_packet_wait(sio2_transfer_data_t *td) {
+    return (mmce_wait(td) == 1 && !(td->stat6c & 0x8000u)) ? 0 : -1;
+}
+
+/* The card tells how many bytes it has really read. */
+static int mmce_read_end(uint32_t size) {
+    uint8_t rx[6];
+    if (mmce_pio(rx, 0, rx, 6) < 0)
+        return -1;
+    return mmce_be32(rx + 1) == size ? 0 : -1;
+}
+
+static int mmce_read(uint8_t *buffer, uint32_t size) {
+    sio2_transfer_data_t td;
+    if (!size || size > MMCE_CHUNK || ((uint32_t)buffer & 3u))
+        return -1;
+    int result = mmce_read_begin(size);
+    for (uint32_t done = 0; result == 0 && done < size;) {
+        done += mmce_packet_start(&td, buffer + done, size - done);
+        result = mmce_packet_wait(&td);
     }
-    result = mmce_pio(tx, 0, rx, 6);
-    if (result == 0) {
-        uint32_t received = ((uint32_t)rx[1] << 24) | ((uint32_t)rx[2] << 16) |
-                            ((uint32_t)rx[3] << 8) | rx[4];
-        if (received != size)
-            result = -1;
-    }
-read_done:
+    if (result == 0)
+        result = mmce_read_end(size);
     rom_sio2_reset();
     return result;
 }
@@ -180,7 +199,7 @@ static int mmce_open(void) {
 
 static int mmce_read_page(uint32_t page, uint8_t *buffer) {
     uint32_t pos = page * 512u;
-    if (page >= (29u * 1024u * 1024u) / 512u || pos >= mmce_length)
+    if (page > mmce_length / 512u || pos >= mmce_length)
         return -1;
     if (!mmce_cache_size || pos < mmce_cache_base || pos >= mmce_cache_base + mmce_cache_size) {
         uint32_t base = pos & ~(MMCE_CHUNK - 1u);
@@ -201,6 +220,83 @@ static int mmce_read_page(uint32_t page, uint8_t *buffer) {
         left = 512u;
     for (uint32_t i = 0; i < 512u; ++i)
         buffer[i] = (i < left) ? mmce_cache[pos - mmce_cache_base + i] : 0;
+    return 0;
+}
+
+/* Reads file bytes straight into EE RAM at dest (16-byte aligned), not writing at or above dest_end.
+ * While a packet comes from the card, the previous block goes to the EE and the CPU sums the
+ * previous packet. Like load_elf(): adds to rel[1], leaves the last bytes below 16 in rel[6..9]. */
+static __attribute__((noinline)) int mmce_stream(uint32_t offset, uint32_t size, uint32_t dest,
+                                                 uint32_t dest_end, uint32_t *rel) {
+    sio2_transfer_data_t td;
+    int sent[2] = {0, 0}, result = 0;
+    uint32_t sum = 0, command_end = 0, command_size = 0;
+    const uint8_t *last = mmce_cache;
+    uint32_t last_size = 0;
+
+    if (!size)
+        return 0;
+    mmce_cache_size = 0;
+    if (mmce_position != offset && mmce_seek(offset, 0) != (int)offset)
+        return -3;
+    for (uint32_t done = 0; done < size;) {
+        uint32_t at = done % MMCE_CHUNK, block = (done / MMCE_CHUNK) & 1u;
+        uint8_t *buffer = mmce_blocks[block];
+        if (done == command_end) {
+            command_size = size - done;
+            if (command_size > MMCE_STREAM_CMD)
+                command_size = MMCE_STREAM_CMD;
+            command_end = done + command_size;
+            if (mmce_read_begin(command_size) < 0) {
+                result = -3;
+                break;
+            }
+        }
+        if (at == 0 && sent[block] && dma_wait(sent[block]) < 0) {
+            result = -2;
+            break;
+        }
+        uint32_t n = mmce_packet_start(&td, buffer + at, command_end - done);
+        sum += sum_words(last, last_size);
+        last_size = 0;
+        if (mmce_packet_wait(&td) < 0) {
+            result = -3;
+            break;
+        }
+        last = buffer + at;
+        last_size = n;
+        done += n;
+        at += n;
+        if (at == MMCE_CHUNK || done == size) {
+            uint32_t target = dest + done - at, length = (at + 15u) & ~15u;
+            for (uint32_t i = at; i < length; ++i)
+                buffer[i] = 0;
+            if (length > dest_end - target)
+                length = (dest_end - target) & ~15u;
+            for (uint32_t i = length; i < at; ++i)
+                ((uint8_t *)(rel + 6))[i - length] = buffer[i];
+            sent[block] = length ? dma_start(buffer, target, length) : 0;
+            if (length && sent[block] <= 0) {
+                result = -2;
+                break;
+            }
+        }
+        if (done == command_end) {
+            result = mmce_read_end(command_size) < 0 ? -3 : 0;
+            rom_sio2_reset();
+            if (result < 0)
+                return result;
+        }
+    }
+    if (result < 0) {
+        rom_sio2_reset();
+        return result;
+    }
+    rel[1] += sum + sum_words(last, last_size);
+    mmce_position = offset + size;
+    for (uint32_t i = 0; i < 2u; ++i)
+        if (sent[i] && dma_wait(sent[i]) < 0)
+            return -2;
     return 0;
 }
 

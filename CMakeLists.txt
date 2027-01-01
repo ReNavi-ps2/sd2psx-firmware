@@ -152,6 +152,7 @@ if (SD2PSX_WITH_GUI)
                 PUBLIC
                     lvgl::lvgl
                 PRIVATE
+                    hardware_dma
                     ssd1306
                     sd2psx_version)
 endif()

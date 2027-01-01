@@ -103,8 +103,9 @@ A directory cluster and its FAT cluster are normally loaded in pairs, which woul
 
 ### 4.4. `ps2_boot/boot_irx/src/main.c`
 Two variants are built from the same source:
-- **`OPENGATE_NO_MMCE` (regular 8 MB memory card, `6,441` B / 13 pages)**: strips `mmce_reader.h` and `mmce_transport.h`, skips MMCE probing/timeout and the `OPENGATE_HANDOVER_PAGE` read, and reads `BOOT.ELF` directly via `READ_RAW_PAGE` with the O(1) `elf_logical_to_phys()` mapping across pages `86..16287` (**7.89 MB**).
-- **MMCE (`sd2psx`, `10,633` B / 21 pages)**: opens `/PSBBN/BB_MMCE.ELF` through MMCE (`XSIO2MAN >= 0x102`, files up to 29 MB). Without `XSIO2MAN` or an MMCE answer it reads the same file as raw card pages. It passes `mmce0:`/`mmce1:/PSBBN/BB_MMCE.ELF` as `argv[0]` and reads `OPENGATE_HANDOVER_PAGE` (`16351`) once complete.
+- **`OPENGATE_NO_MMCE` (regular 8 MB memory card, `6,601` B / 13 pages)**: strips `mmce_reader.h` and `mmce_transport.h`, skips MMCE probing/timeout and the `OPENGATE_HANDOVER_PAGE` read, and reads `BOOT.ELF` directly via `READ_RAW_PAGE` with the O(1) `elf_logical_to_phys()` mapping across pages `86..16287` (**7.89 MB**).
+- **MMCE (`sd2psx`, `12,217` B / 24 pages, the most that fits)**: opens `/PSBBN/BB_MMCE.ELF` through MMCE (`XSIO2MAN >= 0x102`, files up to 29 MB). Without `XSIO2MAN` or an MMCE answer it reads the same file as raw card pages. It passes `mmce0:`/`mmce1:/PSBBN/BB_MMCE.ELF` as `argv[0]` and reads `OPENGATE_HANDOVER_PAGE` (`16351`) once complete.
+  `mmce_stream()` reads each segment with commands of 256 KB into two 16 KB buffers. While a 4 KB packet comes from the card, the previous buffer goes to the EE by SIF DMA and the CPU sums the previous packet. The raw page path stays simple: one page at a time.
 
 ### 4.5. RP2040 Firmware (`src/ps2/`, `sd2psx` only)
 - Only needed when running OpenGate from `sd2psx` (not used on a regular physical 8 MB card).
@@ -142,7 +143,8 @@ Runs with the real Sony modules:
 
 | System | Result |
 | --- | --- |
-| SCPH-70008, sd2psx, MMCE, `BB_MMCE.ELF` (4.9 MB) | ReNavi Linux boots; about 7 s from the first card read to the loaded ELF, the normal card returns |
+| SCPH-70008, sd2psx, MMCE, `BB_MMCE.ELF` (4.9 MB) | ReNavi Linux boots; 3.7 s from the first card read to the loaded ELF (7 s before `mmce_stream()`), the normal card returns |
+| The same, self-extracting `BB_MMCE.ELF` (LZ4, 1.9 MB) | 1.9 s, and 0.09 s to unpack |
 | PCSX2, 57 retail BootROMs 1.10–2.50, 8 MB card image | the test ELF starts on all |
 | PCSX2, 9 developer BootROMs | 6 start; `0110AD`, `0120ED` (2000-09-02, same version as DTL-H30002) and `0220AD` (2005-06-20) do not, reason not known yet |
 | PCSX2, `0100J`, `0101J`, DESR `0180J` and `0210J` | do not start, as expected |
@@ -264,12 +266,13 @@ A successful boot looks like this (`OG` lines are reads from the built-in card):
 | root directory, then `51` five times | the card is read, the ECC error is delivered |
 | `80..81`, `16316..16317` | the exploit works, `stage1` is loaded |
 | `16340..16343` | `stage1` runs and loads `stage2` |
-| `16288..16308`, `16330..16331` | `stage2` loads `boot.irx` and the `sysclib` backup |
+| `16288..16311`, `16330..16331` | `stage2` loads `boot.irx` and the `sysclib` backup |
 | `16360..16364` | `stage2` checkpoints: libraries found, DMA started, DMA done, `boot.irx` loaded, `boot.irx` started |
 | `16365..16368` | `boot.irx` checkpoints: thread runs, EE hook called from an interrupt, EE hook called by the program, EE ready |
 | `16370` | the ELF is open over MMCE (`16371`: no MMCE answer, raw pages follow) |
 | `86..` | only when the ELF is read as raw pages; an MMCE load is not listed page by page |
 | `16351` | the ELF was read, or could not be loaded |
+| `ELF over MMCE: N bytes, T ms, SD card S ms` | size of the ELF, time from its first to its last SD read, and how much of it the SD reads took |
 | `switching back to the normal card` | the normal card returns to the slot |
 
 When something is wrong, the log contains one of these lines:

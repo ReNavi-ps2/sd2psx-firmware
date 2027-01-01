@@ -71,7 +71,7 @@ int cardman_fd = -1;
 #define OPENGATE_RETURN_QUIET_US 50000u
 #endif
 /* OpenGate builtin card state (core 0). */
-static bool opengate_pending, opengate_active, opengate_finished, opengate_started;
+static bool opengate_pending, opengate_active, opengate_finished, opengate_started, opengate_skipped;
 /* Set on core 1 (or the PS1 side) on a detected real console reset. */
 static volatile bool opengate_reset_req;
 /* Core1 publishes REQUESTED before it continues F3. Core0 mounts while
@@ -90,9 +90,28 @@ bool ps2_cardman_builtin_active(void) {
 bool ps2_cardman_opengate_switch_pending(void) {
     return __atomic_load_n(&opengate_pending, __ATOMIC_ACQUIRE);
 }
-/* Off in the settings, or both buttons are held while the console starts. */
+/* Off in the settings, or a button is held while the console starts. */
 static bool opengate_wanted(void) {
-    return settings_get_ps2_opengate() && !(input_is_down_raw(0) && input_is_down_raw(1));
+    if (!settings_get_ps2_opengate())
+        return false;
+    if (!input_is_down_raw(0) && !input_is_down_raw(1))
+        return true;
+    input_ignore_held();
+    return false;
+}
+/* A button was held while the built-in card waits for the console: put the normal
+ * card in the slot. Returns false when there is nothing to skip. */
+bool ps2_cardman_opengate_skip(void) {
+    if (!opengate_active || opengate_finished || opengate_builtin_started())
+        return false;
+    opengate_builtin_cancel();
+    opengate_finished = opengate_skipped = true;
+    return true;
+}
+/* The console is starting and has read nothing yet: the normal card has to be in the
+ * slot before OSDSYS looks for its update (FMCB) there, without a "card removed" pause. */
+bool ps2_cardman_opengate_skipped(void) {
+    return opengate_skipped;
 }
 void ps2_cardman_opengate_notify_reset(void) {
     __atomic_store_n(&opengate_reset_req, true, __ATOMIC_RELAXED);
@@ -728,6 +747,7 @@ void ps2_cardman_open(void) {
     char path[MAX_PATH_LENGTH];
 
     needs_update = false;
+    opengate_skipped = false;
 
     ensuredirs();
     if (opengate_pending) {
@@ -1105,10 +1125,8 @@ void ps2_cardman_task(void) {
     if (opengate_active && !opengate_finished && opengate_builtin_take_elf_done(OPENGATE_RETURN_QUIET_US))
         opengate_finished = true;
     /* Switched off in the menu while the card waits for the console. */
-    if (opengate_active && !opengate_finished && !settings_get_ps2_opengate() && !opengate_builtin_started()) {
-        opengate_builtin_cancel();
-        opengate_finished = true;
-    }
+    if (!settings_get_ps2_opengate())
+        ps2_cardman_opengate_skip();
     /* Never leave the built-in card in the slot when the boot chain failed. */
     if (opengate_active && !opengate_finished &&
         opengate_builtin_stalled(ps2_mc_opengate_raw_reads(), mmceman_op_in_progress))

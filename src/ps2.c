@@ -34,6 +34,8 @@
 #ifdef PMC_BUTTONS
 static void ps2_update_buttons(void) {
     int button = input_get_pressed();
+    if ((button == INPUT_KEY_BACK || button == INPUT_KEY_ENTER) && ps2_cardman_opengate_skip())
+        return;
     switch (button) {
         case INPUT_KEY_BACK:
             ps2_mmceman_prev_ch(false);

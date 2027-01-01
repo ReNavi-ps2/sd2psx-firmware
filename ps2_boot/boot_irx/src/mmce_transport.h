@@ -11,10 +11,12 @@
 #define MMCE_INTR MMCE_REG(0xbf808280u)
 #define MMCE_DMA_CHCR MMCE_REG(0xbf801558u)
 
-static __attribute__((noinline)) int mmce_transfer(sio2_transfer_data_t *td) {
-    iop_sys_clock_t start, now;
-    uint32_t saved = MMCE_CTRL;
-    int ok = 0;
+static uint32_t mmce_saved_ctrl;
+static iop_sys_clock_t mmce_start_time;
+
+/* Starts the transfer. The CPU is free until mmce_wait(). */
+static __attribute__((noinline)) void mmce_start(sio2_transfer_data_t *td) {
+    mmce_saved_ctrl = MMCE_CTRL;
     MMCE_CTRL = 0xacu; /* reset state/FIFOs, ACK timeout off, SIO2 IRQs off */
     MMCE_INTR = 3u;
     for (uint32_t i = 0; i < 4u; ++i) {
@@ -25,26 +27,27 @@ static __attribute__((noinline)) int mmce_transfer(sio2_transfer_data_t *td) {
         MMCE_REG(0xbf808200u + i * 4u) = td->regdata[i];
     for (uint32_t i = 0; i < td->in_size; ++i)
         *(volatile uint8_t *)0xbf808260u = td->in[i];
-    if (GetSystemTime(&start) < 0)
-        goto done;
+    GetSystemTime(&mmce_start_time);
     if (td->out_dma.addr) {
         MMCE_REG(0xbf801550u) = (uint32_t)td->out_dma.addr & 0x00ffffffu;
         MMCE_REG(0xbf801554u) = (td->out_dma.count << 16) | td->out_dma.size;
         MMCE_DMA_CHCR = 0x41000200u; /* DMA ch12 to memory + start */
     }
     MMCE_CTRL = 0xa1u;
+}
+
+static __attribute__((noinline)) int mmce_wait(sio2_transfer_data_t *td) {
+    iop_sys_clock_t now;
+    int ok = 0;
     for (;;) {
         if ((MMCE_STAT & 0x1000u) && (!td->out_dma.addr || !(MMCE_DMA_CHCR & 0x01000000u))) {
             ok = 1;
             break;
         }
-        if (GetSystemTime(&now) < 0 || (uint32_t)(now.lo - start.lo) >= 73728000u)
+        if (GetSystemTime(&now) < 0 || (uint32_t)(now.lo - mmce_start_time.lo) >= 73728000u)
             break; /* ~2 seconds at IOP system clock */
     }
-done:
     td->stat6c = MMCE_STAT;
-    td->stat70 = MMCE_REG(0xbf808270u);
-    td->stat74 = MMCE_REG(0xbf808274u);
     if (ok) {
         for (uint32_t i = 0; i < td->out_size; ++i)
             td->out[i] = *(volatile uint8_t *)0xbf808264u;
@@ -53,6 +56,11 @@ done:
         MMCE_DMA_CHCR = 0;
     MMCE_CTRL = 0xacu;
     MMCE_INTR = 3u;
-    MMCE_CTRL = saved | 0xcu;
+    MMCE_CTRL = mmce_saved_ctrl | 0xcu;
     return ok ? 1 : 0;
+}
+
+static int mmce_transfer(sio2_transfer_data_t *td) {
+    mmce_start(td);
+    return mmce_wait(td);
 }

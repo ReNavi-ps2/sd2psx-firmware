@@ -69,7 +69,7 @@ static __attribute__((noinline)) int dma_wait(int id) {
     return -1;
 }
 
-static __attribute__((noinline)) int dma_one(void *src, uint32_t dest, uint32_t size) {
+static __attribute__((noinline)) int dma_start(void *src, uint32_t dest, uint32_t size) {
     SifDmaTransfer_t dmat[1] __attribute__((aligned(16)));
     dmat[0].src = src;
     dmat[0].dest = (void *)dest;
@@ -82,8 +82,28 @@ static __attribute__((noinline)) int dma_one(void *src, uint32_t dest, uint32_t 
         id = sceSifSetDma(dmat, 1);
         CpuResumeIntr(state);
     }
-    return dma_wait(id);
+    return id;
 }
+
+static int dma_one(void *src, uint32_t dest, uint32_t size) {
+    return dma_wait(dma_start(src, dest, size));
+}
+
+/* Sum of the words; the bytes after an unaligned end have to be zero. */
+static __attribute__((noinline)) uint32_t sum_words(const void *data, uint32_t size) {
+    const uint32_t *p = data, *end = p + (size + 3u) / 4u;
+    uint32_t sum = 0;
+    while (end - p >= 4) {
+        sum += p[0] + p[1] + p[2] + p[3];
+        p += 4;
+    }
+    while (p != end)
+        sum += *p++;
+    return sum;
+}
+
+/* Zeros for the gaps between segments and for their bss. */
+static uint8_t zero_block[4096] __attribute__((aligned(16)));
 
 #ifndef OPENGATE_NO_MMCE
 #include "mmce_reader.h"
@@ -132,7 +152,8 @@ static __attribute__((noinline)) int load_elf(uint32_t *rel) {
 
     struct segment { uint32_t offset, addr, filesz, memsz; };
     volatile struct segment segments[8];
-    uint32_t load_count = 0, entry_found = 0, needs_stage = 0;
+    uint32_t load_count = 0, entry_found = 0, needs_stage = 0, unaligned = 0;
+    uint32_t bias = 0;  /* staging address minus final address */
     uint32_t last_page = 0;
     if ((entry & 3u) != 0)
         return -1;
@@ -161,6 +182,7 @@ static __attribute__((noinline)) int load_elf(uint32_t *rel) {
 #endif
         if (entry >= s.addr && entry - s.addr < s.filesz)
             entry_found = 1;
+        unaligned |= s.addr & 15u;
         needs_stage |= (s.addr & 15u) || s.addr < EE_STAGE_MIN;
         uint32_t j = load_count;
         while (j != 0 && segments[j - 1u].addr > s.addr) {
@@ -203,7 +225,12 @@ static __attribute__((noinline)) int load_elf(uint32_t *rel) {
             rel[4] = rel[10] & ~15u;
             rel[5] = rel[10] & 15u;
         }
-        for (uint32_t done = 0; done < span;) {
+        rel[0] = entry;
+        rel[2] = staging;
+        rel[3] = span;
+        bias = staging - base;
+        /* Segments that share 16-byte units are put together here; others are sent below. */
+        for (uint32_t done = 0; unaligned && done < span;) {
             uint32_t n = span - done;
             if (n > sizeof(packed))
                 n = sizeof(packed);
@@ -230,8 +257,7 @@ static __attribute__((noinline)) int load_elf(uint32_t *rel) {
                     first += count;
                 }
             }
-            for (uint32_t i = 0; i < transfer; i += 4u)
-                rel[1] += *(const uint32_t *)(packed + i);
+            rel[1] += sum_words(packed, transfer);
             uint32_t dma_size = n & ~15u;
             if (dma_size < n) {
                 uint8_t *tail = (uint8_t *)(rel + 6);
@@ -242,18 +268,17 @@ static __attribute__((noinline)) int load_elf(uint32_t *rel) {
                 return -2;
             done += n;
         }
-        rel[0] = entry;
-        rel[2] = staging;
-        rel[3] = span;
-        return 0;
+        if (unaligned)
+            return 0;
+    } else {
+        rel[10] = memory_end;
+        if (memory_end & 15u) {
+            rel[4] = memory_end & ~15u;
+            rel[5] = memory_end & 15u;
+        }
     }
 
-    rel[10] = memory_end;
-    if (memory_end & 15u) {
-        rel[4] = memory_end & ~15u;
-        rel[5] = memory_end & 15u;
-    }
-
+    int zero_dma = 0;
     for (uint32_t segment = 0; segment < load_count; ++segment) {
         uint32_t p_offset = segments[segment].offset;
         uint32_t p_vaddr = segments[segment].addr;
@@ -262,74 +287,71 @@ static __attribute__((noinline)) int load_elf(uint32_t *rel) {
         uint32_t zero_end = segment + 1u < load_count ? segments[segment + 1u].addr :
                             p_vaddr + segments[segment].memsz;
         uint32_t done = 0;
+#ifndef OPENGATE_NO_MMCE
+        if (mmce_active) {
+            int result = mmce_stream(p_offset, p_filesz, p_vaddr + bias, zero_end + bias, rel);
+            if (result < 0)
+                return result;
+            done = p_filesz;
+        }
+#endif
         while (done < p_filesz) {
             uint32_t file_pos = p_offset + done;
             uint32_t chunk = p_filesz - done;
-            uint8_t *data;
-            if ((p_offset & 15u) == 0) {
-                uint32_t page_index = file_pos / 512u;
-                uint32_t in_page = file_pos & 511u;
-                if ((page_index != last_page || done != 0) &&
-                    read_elf_page(page_index, page_buf) < 0)
+            if (chunk > sizeof(packed))
+                chunk = sizeof(packed);
+            if ((file_pos & 511u) == 0) {
+                if (read_elf_page(file_pos / 512u, packed) < 0)
+                    return -3;
+            } else for (uint32_t copied = 0; copied < chunk;) {
+                uint32_t pos = file_pos + copied;
+                uint32_t page_index = pos / 512u;
+                uint32_t in_page = pos & 511u;
+                if (page_index != last_page && read_elf_page(page_index, page_buf) < 0)
                     return -3;
                 last_page = page_index;
-                if (chunk > 512u - in_page)
-                    chunk = 512u - in_page;
-                data = page_buf + in_page;
-            } else {
-                if (chunk > sizeof(packed))
-                    chunk = sizeof(packed);
-                for (uint32_t copied = 0; copied < chunk;) {
-                    uint32_t pos = file_pos + copied;
-                    uint32_t page_index = pos / 512u;
-                    uint32_t in_page = pos & 511u;
-                    if (page_index != last_page && read_elf_page(page_index, page_buf) < 0)
-                        return -3;
-                    last_page = page_index;
-                    uint32_t n = 512u - in_page;
-                    if (n > chunk - copied) n = chunk - copied;
-                    for (uint32_t i = 0; i < n; ++i)
-                        packed[copied + i] = page_buf[in_page + i];
-                    copied += n;
-                }
-                data = packed;
+                uint32_t n = 512u - in_page;
+                if (n > chunk - copied) n = chunk - copied;
+                for (uint32_t i = 0; i < n; ++i)
+                    packed[copied + i] = page_buf[in_page + i];
+                copied += n;
             }
             uint32_t transfer = (chunk + 15u) & ~15u;
             if ((p_vaddr + done) & 15u)
                 return -1;
             for (uint32_t i = chunk; i < transfer; ++i)
-                data[i] = 0;
-            for (uint32_t i = 0; i < transfer; i += 4u)
-                rel[1] += *(const uint32_t *)(data + i);
+                packed[i] = 0;
+            rel[1] += sum_words(packed, transfer);
             uint32_t dma_size = (zero_end - p_vaddr - done) & ~15u;
             if (dma_size > transfer)
                 dma_size = transfer;
             if (dma_size < chunk) {
                 uint8_t *tail = (uint8_t *)(rel + 6);
                 for (uint32_t i = dma_size; i < chunk; ++i)
-                    tail[i - dma_size] = data[i];
+                    tail[i - dma_size] = packed[i];
             }
-            if (dma_size && dma_one(data, p_vaddr + done, dma_size) < 0)
+            if (dma_size && dma_one(packed, p_vaddr + bias + done, dma_size) < 0)
                 return -2;
             done += chunk;
         }
 
-        for (uint32_t i = 0; i < sizeof(page_buf); ++i)
-            page_buf[i] = 0;
-        uint32_t bss_addr = p_vaddr + rounded_filesz;
-        uint32_t prefix_end = zero_end & ~15u;
-        if (bss_addr > prefix_end)
-            bss_addr = prefix_end;
-        uint32_t bss_left = prefix_end - bss_addr;
-        while (bss_left != 0) {
-            uint32_t n = bss_left > sizeof(page_buf) ? sizeof(page_buf) : bss_left;
-            if (dma_one(page_buf, bss_addr, n) < 0)
+        /* Queued without waiting: the source never changes. */
+        uint32_t prefix_end = (zero_end & ~15u) + bias;
+        for (uint32_t at = p_vaddr + rounded_filesz + bias; at < prefix_end;) {
+            uint32_t n = prefix_end - at;
+            if (n > sizeof(zero_block))
+                n = sizeof(zero_block);
+            zero_dma = dma_start(zero_block, at, n);
+            if (zero_dma <= 0)
                 return -2;
-            bss_addr += n;
-            bss_left -= n;
+            at += n;
         }
         last_page = 0xffffffffu;
     }
+    if (zero_dma && dma_wait(zero_dma) < 0)
+        return -2;
+    if (needs_stage)
+        return 0;
 
     rel[0] = entry;
     rel[2] = segments[0].addr;

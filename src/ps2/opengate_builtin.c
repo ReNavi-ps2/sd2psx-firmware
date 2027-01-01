@@ -57,6 +57,7 @@ static enum { BOOT_NONE, BOOT_NO_ELF, BOOT_WAIT, BOOT_DONE, BOOT_FAILED } boot_s
 static volatile uint8_t last_mark = MARK_NONE;  /* last checkpoint, see oglog_page_name() */
 static volatile bool irx_seen = false;
 static volatile uint32_t elf_read = 0;
+static uint32_t elf_start_us, elf_end_us, elf_sd_us; /* time of the ELF reads, and the SD card part of it */
 static volatile uint32_t first_req_us = 0;
 static uint32_t boot_us, boot_end_us;
 /* boot.irx follows the trigger page within milliseconds. */
@@ -127,7 +128,13 @@ void opengate_builtin_cancel(void) {
     boot_state = BOOT_NONE;
 }
 
-void opengate_builtin_elf_progress(uint64_t offset) {
+/* After each SD read of the ELF over MMCE; start_us is when the read began. */
+void opengate_builtin_elf_progress(uint64_t offset, uint32_t start_us) {
+    uint32_t now = time_us_32();
+    if (!elf_sd_us)
+        elf_start_us = start_us;
+    elf_sd_us += now - start_us;
+    elf_end_us = now;
     elf_read = (uint32_t)offset;
 }
 
@@ -158,8 +165,7 @@ int opengate_builtin_status(char *text, unsigned max) {
             snprintf(text, max, "No BB_MMCE.ELF");
             break;
         case BOOT_WAIT:
-            /* The text stays during the exploit: a screen update takes about
-             * 30 ms and delays the card. */
+            /* The text stays during the exploit: a screen update delays the card. */
             snprintf(text, max, "OpenGate ready");
             if (last_mark >= 10 && last_mark <= 11 && elf_size) {
                 percent = (int)((uint64_t)elf_read * 10u / elf_size) * 10;
@@ -182,6 +188,12 @@ int opengate_builtin_status(char *text, unsigned max) {
 }
 
 void opengate_builtin_note_card_return(void) {
+    if (elf_sd_us) {
+        char text[64];
+        snprintf(text, sizeof(text), "ELF over MMCE: %lu bytes, %lu ms, SD card %lu ms", (unsigned long)elf_read,
+                 (unsigned long)((elf_end_us - elf_start_us) / 1000u), (unsigned long)(elf_sd_us / 1000u));
+        opengate_log_note(text);
+    }
     opengate_log_note("switching back to the normal card");
     if (diag == OPENGATE_DIAG_IRX_READ)
         diag = OPENGATE_DIAG_CARD_RETURN;
@@ -261,6 +273,7 @@ void opengate_builtin_mount(void) {
     trigger_seen = irx_seen = false;
     last_mark = MARK_NONE;
     elf_read = 0;
+    elf_sd_us = 0;
 
     // v137: BOOT.IRX is embedded in the firmware; any SD copy is ignored.
     irx_size = OPENGATE_EMBEDDED_IRX_SIZE;

@@ -129,7 +129,7 @@ static void input_process(void) {
     for (int i = 0; i < BTN_CNT; ++i) {
         buttons[i].prev_state = buttons[i].state;
         /* un-suppress buttons that get released */
-        if (!buttons[i].state)
+        if (!buttons[i].state && !buttons[i].raw)
             buttons[i].suppressed = 0;
     }
 
@@ -198,6 +198,14 @@ int input_get_pressed(void) {
 }
 
 void input_flush(void) {
+    last_pressed = 0;
+}
+
+/* No key events from the buttons that are down now, until they are released. */
+void input_ignore_held(void) {
+    for (int i = 0; i < BTN_CNT; ++i)
+        if (buttons[i].raw)
+            buttons[i].suppressed = 1;
     last_pressed = 0;
 }
 

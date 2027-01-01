@@ -17,9 +17,11 @@ bar, `Booted in 6.9 s`, or the reason of a failure, see
 [OPENGATE.md, section 10](OPENGATE.md#10-boot-log).
 
 To start without OpenGate:
-- once: hold **both** sd2psx buttons while you turn on the console. This works
-  when the console powers the sd2psx, not when it is already running on USB.
-  (One button starts the bootloader.)
+- once: hold **both** sd2psx buttons while you turn on the console. Your normal
+  card is in the slot from the start, so FMCB on it works. (One button starts the
+  bootloader.)
+- when the sd2psx is already running on USB power and shows `OpenGate ready`,
+  hold any button for half a second and then turn on the console.
 - always: menu, PS2 settings, **OpenGate: No**, or `OpenGate=OFF` in the `[PS2]`
   section of `.sd2psx/settings.ini`.
 After the loader has been read, or if the boot fails, your normal card comes
@@ -54,7 +56,7 @@ If you want to start OPL, wLaunchELF or PS2BBL, use the original OpenGate.
    developer consoles (DTL-H).
 4. Insert the sd2psx in memory card slot 1 and turn on the console.
 
-`BB_MMCE.ELF` is almost 5 MB, so the screen can stay black for several seconds
+`BB_MMCE.ELF` is almost 5 MB, so the screen can stay black for a few seconds
 while it loads.
 
 ## Supported consoles
