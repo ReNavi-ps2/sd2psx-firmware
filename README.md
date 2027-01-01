@@ -61,7 +61,7 @@ How this was checked: [OPENGATE.md, section 6](OPENGATE.md#6-bootrom-compatibili
 | --- | --- |
 | Black screen | `PSBBN/BB_MMCE.ELF` is on the SD card. `BOOT/BOOT.ELF` is not used |
 | The display says BOOT, but the card looks empty | The built-in card is still in the slot. Wait 15 seconds, or switch to another card and back |
-| Anything else | Use a build with the boot log: [OPENGATE.md, section 10](OPENGATE.md#10-boot-log) |
+| Anything else | Use the build with the boot log, `sd2psx-opengate-usblog.uf2` from GitHub Actions: [OPENGATE.md, section 10](OPENGATE.md#10-boot-log) |
 
 Normal `.mcd` files contain no ECC data. That is fine: the firmware calculates it.
 

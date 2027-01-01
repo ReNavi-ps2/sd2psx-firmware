@@ -138,7 +138,9 @@ def main():
             if data is None:
                 f.write(erased_page)
             else:
-                spare = bytearray(calc_ecc12(data) + b"\xff\xff\xff\xff")
+                # Zero, as on a formatted card: 0xFF in the last byte marks an erased page,
+                # and MCMAN does not check the ECC of such a page.
+                spare = bytearray(calc_ecc12(data) + bytes(4))
                 if pg == trig_page:
                     spare[9] = b9
                     spare[10] = b10

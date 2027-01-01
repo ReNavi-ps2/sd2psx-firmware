@@ -12,3 +12,4 @@ ps2_boot/boot_irx/obj
 ps2_boot/boot_irx/*.elf
 ps2_boot/boot_irx/*.irx
 ps2_boot/obj
+tests/opengate/__pycache__

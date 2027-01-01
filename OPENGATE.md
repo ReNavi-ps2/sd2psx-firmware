@@ -133,11 +133,11 @@ Two variants are built from the same source:
 
 ## 6. BootROM Compatibility (102 Dumps)
 
-The complete chain was executed for every dump in an emulator (Unicorn): the real `MCMAN`/`SYSCLIB` and `KERNEL` data of each BootROM, `stage1`, `stage2`, `boot.irx`, SIF DMA and `ee_handoff` up to the final `ExecPS2`, with `BB_MMCE.ELF` compared byte by byte in EE memory. SIO2, the kernels and the other IOP modules were stubs, the ELF was read as raw card pages. **This is not a test on a console**, and the MMCE transfer itself was not covered.
+The chain was executed in an emulator with the real `MCMAN`, `SYSCLIB` and `KERNEL` data of each BootROM: card detection, `stage1`, `stage2`, `boot.irx`, SIF DMA and `ee_handoff` up to the final `ExecPS2`, with the ELF compared byte by byte in EE memory. The card side was the firmware code itself, and the ELF was read over MMCE and as raw pages. The kernels and the other IOP modules were stubs, and timing and card authentication were not modelled, so **this is not a test on a console**. The test is in [tests/opengate](tests/opengate/README.md).
 
 | Dumps | Result |
 | --- | --- |
-| 80 with `XMCMAN` (`1.10`–`2.50`, retail and DEX) | Pass, both `boot.irx` variants |
+| 80 with `XMCMAN` (`1.10`–`2.50`, retail and DEX) | Pass: MMCE, raw pages, and both images for a regular card |
 | 7 arcade (`0100TZ`, `MCMAN 2.03`) | One dump tried: passes for every likely `MCMAN` load address; the real address is unknown |
 | 10 with `MCMAN 1.01` (`0100`/`0101`, DESR `0180`/`0210`, PS3 `0220JD20121227`) | **Not supported**: the page reader has a different stack frame, `stage1` does not hook it |
 | 5 damaged dumps (`0170EC` x2, `0200EC`, `0220EC`, `0230EC`) | Not testable; the same versions pass from intact dumps |
@@ -166,6 +166,15 @@ For a build with the boot log see section 10.
 sh tests/ps1/run_tests.sh && sh tests/mca/run_tests.sh && sh tests/extent_map/run_tests.sh
 ```
 
+### OpenGate Boot Test
+Boots the built-in card in an emulator, from card detection to the start of the ELF. No BIOS is needed, and GitHub Actions runs the same test on every push. With your own BootROM dumps it also checks the real `XMCMAN` of each console. Run it after every change in `ps2_boot/`; see [tests/opengate/README.md](tests/opengate/README.md).
+
+```sh
+pip install -r tests/opengate/requirements.txt
+sh tests/opengate/run_tests.sh                       # without a BIOS
+sh tests/opengate/run_tests.sh --roms path/to/dumps
+```
+
 ---
 
 ## 8. Testing in PCSX2
@@ -188,7 +197,7 @@ Upstream `PCSX2-magicgate-arm64.app` originally hardcoded `readAndDecryptKeyStor
 > **Card size requirement:** OpenGate uses a synthetic **8 MB** layout (`16,384` pages), so it fits directly on standard **official 8 MB Sony PS2 memory cards**.
 
 ### Step 1 — Download or build the 8 MB image
-- Download `opengate-8mb-card.zip` from **GitHub Actions** artifacts / **Releases** (contains `opengate-8mb-mc-base.bin`, the `OPENGATE_NO_MMCE` image, `opengate-8mb-mmce-base.bin` and `make_pcsx2_mcd.py`). Both base images contain no ELF and are only useful for tests; images made before commit `24ebeb6` do not boot, **or**
+- Download `opengate-8mb-card.zip` from **GitHub Actions** artifacts / **Releases** (contains `opengate-8mb-mc-base.bin`, the `OPENGATE_NO_MMCE` image, `opengate-8mb-mmce-base.bin` and `make_pcsx2_mcd.py`). Both base images contain no ELF and are only useful for tests; images made before 2027-01-01 do not boot (wrong page layout before `24ebeb6`, then spare bytes that made MCMAN skip the ECC check), **or**
 - Build directly with your `BOOT.ELF` (max **7.89 MB** on a physical 8 MB card; pass `--mmce` only if you want the MMCE build instead):
 
 ```sh
@@ -214,7 +223,7 @@ The card is not damaged physically. To return it to normal use at any time, form
 
 ## 10. Boot Log
 
-The normal, `-debug` and GitHub Actions builds contain no OpenGate log. Build the firmware (section 7) with one of these options added to the `cmake` command:
+The normal and `-debug` builds contain no OpenGate log. GitHub Actions also makes `sd2psx-opengate-usblog.uf2` (SD2PSX only), which has the log on the SD card and on USB. To build it yourself (section 7), add one of these options to the `cmake` command:
 
 | Option | Where the log goes |
 | --- | --- |
