@@ -56,6 +56,8 @@ typedef enum {
 
 void opengate_builtin_reset(void);
 void opengate_builtin_mount(void);
+/* The file belongs to the boot card or its log: MMCE commands must not close it. Core 0. */
+bool opengate_builtin_owns_fd(int fd);
 int opengate_builtin_read(uint32_t page, void *out, bool raw);
 int opengate_builtin_write(uint32_t page, const void *data);
 bool opengate_builtin_has_irx(void);

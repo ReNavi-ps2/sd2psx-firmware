@@ -34,6 +34,9 @@ static uint32_t irx_size = 0;
 static uint32_t irx_pages = 0;
 
 static int elf_fd = -1;
+#ifndef OPENGATE_QUIET
+static int log_fd = -1;
+#endif
 static uint32_t elf_size = 0;
 static uint32_t elf_pages = 0;
 static bool elf_header_traced = false;
@@ -267,6 +270,14 @@ bool opengate_builtin_stalled(bool armed, bool busy) {
     return true;
 }
 
+bool opengate_builtin_owns_fd(int fd) {
+#ifndef OPENGATE_QUIET
+    if (fd == log_fd)
+        return true;
+#endif
+    return fd == elf_fd;
+}
+
 void opengate_builtin_mount(void) {
     reset_bin_record(28,1);
     opengate_builtin_reset();
@@ -496,7 +507,6 @@ static uint32_t log_t0;
 static volatile uint32_t log_window;     /* time of the first event, 0 = none yet */
 static volatile uint32_t log_last_event;
 
-static int log_fd = -1;
 static uint32_t log_session;
 static char log_text[OGLOG_TEXT_MAX];
 static unsigned log_len;

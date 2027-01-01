@@ -37,6 +37,16 @@ static bool mmceman_fs_fd_has_iterator_slot(int fd)
     return fd >= 0 && fd < (int)(sizeof(op_data.it_fd) / sizeof(op_data.it_fd[0]));
 }
 
+/* Closes what the console left open. The firmware's own files stay: it would go on
+ * using their numbers, which the console gets for the next files it opens. */
+static void mmceman_fs_close_console_files(void)
+{
+    for (int i = 0; i < 16; i++) { /* SD max files */
+        if (i != cardman_fd && !opengate_builtin_owns_fd(i))
+            sd_close(i);
+    }
+}
+
 void ps2_mmceman_fs_init(void)
 {
     opengate_elf_fd = -1;
@@ -89,10 +99,16 @@ void ps2_mmceman_fs_run(void)
 
     switch (mmceman_fs_operation) {
         case MMCEMAN_FS_OPEN:
+        {
+            bool boot_elf = ps2_cardman_builtin_active() &&
+                !strcasecmp((const char*)op_data.buffer[0] + (op_data.buffer[0][0] == '/'), "PSBBN/BB_MMCE.ELF");
+            /* The console has just started: what is open is left from before its reset. */
+            if (boot_elf)
+                mmceman_fs_close_console_files();
             op_data.fd = sd_open((const char*)op_data.buffer[0], op_data.flags);
-            if (op_data.fd >= 0 && ps2_cardman_builtin_active() &&
-                !strcasecmp((const char*)op_data.buffer[0] + (op_data.buffer[0][0] == '/'), "PSBBN/BB_MMCE.ELF"))
+            if (boot_elf)
                 opengate_elf_fd = op_data.fd;
+        }
 
             if (op_data.fd < 0) {
                 log(LOG_ERROR, "Open failed, fd: %i\n", op_data.fd);
@@ -356,12 +372,7 @@ void ps2_mmceman_fs_run(void)
         break;
 
         case MMCEMAN_FS_RESET:
-            //SD max files
-            for (int i = 0; i < 16; i++) {
-                if (i != cardman_fd) {
-                    sd_close(i);
-                }
-            }
+            mmceman_fs_close_console_files();
 
             memset((void*)op_data.it_fd, -1, sizeof(op_data.it_fd));
 

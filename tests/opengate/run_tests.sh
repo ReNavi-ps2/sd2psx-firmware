@@ -23,4 +23,5 @@ engine=${CONTAINER:-$(command -v docker || command -v podman)}
     echo "generated files match the sources"
 '
 sh "$root/tests/opengate/host/build.sh" "$out/card.so"
+"$out/card.so.log_fd"
 python3 "$root/tests/opengate/test_boot.py" --card "$out/card.so" --mcman "$out/mcman.irx" "$@"
