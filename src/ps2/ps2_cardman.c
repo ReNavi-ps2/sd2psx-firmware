@@ -23,6 +23,7 @@
     #include "psram/psram.h"
 #endif
 #include "sd.h"
+#include "input.h"
 #include "settings.h"
 #include "util.h"
 #include "card_config.h"
@@ -89,9 +90,9 @@ bool ps2_cardman_builtin_active(void) {
 bool ps2_cardman_opengate_switch_pending(void) {
     return __atomic_load_n(&opengate_pending, __ATOMIC_ACQUIRE);
 }
-void ps2_cardman_builtin_elf_closed(void) {
-    if (__atomic_load_n(&opengate_active, __ATOMIC_ACQUIRE) && !ps2_mc_opengate_raw_reads())
-        opengate_finished = true;
+/* Off in the settings, or both buttons are held while the console starts. */
+static bool opengate_wanted(void) {
+    return settings_get_ps2_opengate() && !(input_is_down_raw(0) && input_is_down_raw(1));
 }
 void ps2_cardman_opengate_notify_reset(void) {
     __atomic_store_n(&opengate_reset_req, true, __ATOMIC_RELAXED);
@@ -1033,7 +1034,8 @@ bool ps2_cardman_is_idle(void) {
 void ps2_cardman_init(void) {
     /* OpenGate: present the builtin card from the first access on power-up, and
      * after a real reset detected while in PS1 mode (see ps1_task()). */
-    opengate_pending = !opengate_started || __atomic_exchange_n(&opengate_reset_req, false, __ATOMIC_RELAXED);
+    opengate_pending = (!opengate_started || __atomic_exchange_n(&opengate_reset_req, false, __ATOMIC_RELAXED)) &&
+                       opengate_wanted();
     opengate_started = true;
     card_variant = settings_get_ps2_variant();
     if (!try_set_boot_card())
@@ -1047,7 +1049,7 @@ static void opengate_auth_rearm_task(void) {
     if(__atomic_load_n(&opengate_auth_req,__ATOMIC_ACQUIRE)!=1u)return;
     bool accept=!opengate_active && !opengate_pending && !needs_update &&
                 cardman_operation==CARDMAN_IDLE && !mmceman_op_in_progress &&
-                mmceman_callback==NULL;
+                mmceman_callback==NULL && opengate_wanted();
     reset_bin_record(25,0x80u | (uint32_t)accept |
         ((uint32_t)opengate_active<<1)|((uint32_t)opengate_pending<<2)|
         ((uint32_t)opengate_finished<<3)|((uint32_t)needs_update<<4)|
@@ -1090,7 +1092,7 @@ void ps2_cardman_task(void) {
         ((uint32_t)opengate_active<<1)|((uint32_t)opengate_pending<<2)|
         ((uint32_t)opengate_finished<<3)|((uint32_t)needs_update<<4)|
         ((uint32_t)cardman_state<<8)|((uint32_t)cardman_operation<<16));
-    if(reset_requested && !opengate_active && !opengate_pending) {
+    if(reset_requested && !opengate_active && !opengate_pending && opengate_wanted()) {
         opengate_pending = true;
         needs_update = true;
         if (!try_set_boot_card())
@@ -1102,6 +1104,11 @@ void ps2_cardman_task(void) {
      * digits arrive ~165 ms apart) before the card goes away. */
     if (opengate_active && !opengate_finished && opengate_builtin_take_elf_done(OPENGATE_RETURN_QUIET_US))
         opengate_finished = true;
+    /* Switched off in the menu while the card waits for the console. */
+    if (opengate_active && !opengate_finished && !settings_get_ps2_opengate() && !opengate_builtin_started()) {
+        opengate_builtin_cancel();
+        opengate_finished = true;
+    }
     /* Never leave the built-in card in the slot when the boot chain failed. */
     if (opengate_active && !opengate_finished &&
         opengate_builtin_stalled(ps2_mc_opengate_raw_reads(), mmceman_op_in_progress))

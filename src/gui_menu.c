@@ -15,6 +15,7 @@
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
 
 static lv_obj_t *scr_menu, *menu, *main_page;
+static lv_obj_t *lbl_ps2_opengate;
 static lv_obj_t *lbl_ps1_autoboot, *lbl_ps1_game_id, *lbl_ps1_controllercombo,
     *lbl_ps2_autoboot, *lbl_ps2_cardsize, *lbl_ps2_variant, *lbl_ps2_game_id,
     *lbl_civ_err, *auto_off_lbl, *contrast_lbl, *lbl_mode, *lbl_scrn_flip, *lbl_usb_mode;
@@ -264,6 +265,13 @@ static void evt_ps2_autoboot(lv_event_t *event) {
     bool current = settings_get_ps2_autoboot();
     settings_set_ps2_autoboot(!current);
     lv_label_set_text(lbl_ps2_autoboot, !current ? "Yes" : "No");
+    lv_event_stop_bubbling(event);
+}
+
+static void evt_ps2_opengate(lv_event_t *event) {
+    bool current = settings_get_ps2_opengate();
+    settings_set_ps2_opengate(!current);
+    lv_label_set_text(lbl_ps2_opengate, !current ? "Yes" : "No");
     lv_event_stop_bubbling(event);
 }
 
@@ -562,6 +570,11 @@ void gui_menu_create(lv_obj_t *screen) {
             ui_menu_set_load_page_event(menu, cont, variant_page);
         }
 
+
+        cont = ui_menu_cont_create_nav(ps2_page);
+        ui_label_create_grow_scroll(cont, "OpenGate");
+        lbl_ps2_opengate = ui_label_create(cont, settings_get_ps2_opengate() ? " Yes" : " No");
+        lv_obj_add_event_cb(cont, evt_ps2_opengate, LV_EVENT_CLICKED, NULL);
 
         cont = ui_menu_cont_create_nav(ps2_page);
         ui_label_create_grow_scroll(cont, "Autoboot");

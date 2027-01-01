@@ -62,7 +62,15 @@ bool opengate_builtin_has_irx(void);
 uint32_t opengate_builtin_irx_pages(void);
 bool opengate_builtin_has_elf(void);
 uint32_t opengate_builtin_elf_pages(void);
-opengate_diag_t opengate_builtin_diag(void);
+/* The console has read the built-in card since it was mounted. */
+bool opengate_builtin_started(void);
+/* The card goes away unused: nothing to show. */
+void opengate_builtin_cancel(void);
+/* BB_MMCE.ELF has been read over MMCE up to this offset. */
+void opengate_builtin_elf_progress(uint64_t offset);
+/* Boot state for the screen, at most 16 characters; empty when there is nothing
+ * to show. Returns the percentage of BB_MMCE.ELF read, or -1. Core 0. */
+int opengate_builtin_status(char *text, unsigned max);
 void opengate_builtin_note_card_return(void);
 /* True once (then cleared) after the last BOOT.ELF page was requested and no
  * builtin-card read followed for quiet_us. Core 0. */

@@ -80,8 +80,10 @@ bool ps1_task() {
      * to PS2 mode and present the builtin card from the first access. */
     if (opengate_ps1_ps2_boot_req) {
         opengate_ps1_ps2_boot_req = false;
-        ps2_cardman_opengate_notify_reset();
-        settings_set_mode(MODE_PS2);
+        if (settings_get_ps2_opengate()) {
+            ps2_cardman_opengate_notify_reset();
+            settings_set_mode(MODE_PS2);
+        }
     }
 
 #if WITH_GUI

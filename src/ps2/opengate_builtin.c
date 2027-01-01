@@ -50,6 +50,15 @@ static volatile uint32_t last_req_us = 0;
 static volatile bool req_seen = false;
 static volatile bool trigger_seen = false;
 static uint32_t busy_us = 0;
+/* For the screen. Kept after the card goes away, cleared by the next mount. */
+#define MARK_NONE 0xffu
+#define BOOT_DONE_SHOW_US 15000000u
+static enum { BOOT_NONE, BOOT_NO_ELF, BOOT_WAIT, BOOT_DONE, BOOT_FAILED } boot_state;
+static volatile uint8_t last_mark = MARK_NONE;  /* last checkpoint, see oglog_page_name() */
+static volatile bool irx_seen = false;
+static volatile uint32_t elf_read = 0;
+static volatile uint32_t first_req_us = 0;
+static uint32_t boot_us, boot_end_us;
 /* boot.irx follows the trigger page within milliseconds. */
 #define STALL_AFTER_TRIGGER_US 2000000u
 /* Card was read but the trigger page was not reached. */
@@ -110,8 +119,66 @@ unsigned opengate_builtin_trace_str(char *out, unsigned max) {
     return n;
 }
 
-opengate_diag_t opengate_builtin_diag(void) {
-    return diag;
+bool opengate_builtin_started(void) {
+    return req_seen;
+}
+
+void opengate_builtin_cancel(void) {
+    boot_state = BOOT_NONE;
+}
+
+void opengate_builtin_elf_progress(uint64_t offset) {
+    elf_read = (uint32_t)offset;
+}
+
+/* Where the boot stopped, from the last checkpoint. */
+static const char *boot_error(void) {
+    if (!trigger_seen)
+        return "Not read fully";
+    if (!irx_seen)
+        return "Exploit failed";
+    switch (last_mark) {
+        case MARK_NONE: return "Err: stage2";
+        case 0: case 1: case 14: return "Err: EE DMA";
+        case 2: case 3: return "Err: IOP module";
+        case 9: return "Err: EE no reply";
+        case 12: case 13: return "Bad BB_MMCE.ELF";
+        case 15: case 16: return "ELF read error";
+        default: return "Loader stopped";
+    }
+}
+
+int opengate_builtin_status(char *text, unsigned max) {
+    int percent = -1;
+    text[0] = 0;
+    switch (boot_state) {
+        case BOOT_NONE:
+            break;
+        case BOOT_NO_ELF:
+            snprintf(text, max, "No BB_MMCE.ELF");
+            break;
+        case BOOT_WAIT:
+            /* The text stays during the exploit: a screen update takes about
+             * 30 ms and delays the card. */
+            snprintf(text, max, "OpenGate ready");
+            if (last_mark >= 10 && last_mark <= 11 && elf_size) {
+                percent = (int)((uint64_t)elf_read * 10u / elf_size) * 10;
+                if (percent > 100)
+                    percent = 100;
+                snprintf(text, max, "Loading %d%%", percent);
+            }
+            break;
+        case BOOT_DONE:
+            if (time_us_32() - boot_end_us < BOOT_DONE_SHOW_US)
+                snprintf(text, max, "Booted in %u.%u s", (unsigned)(boot_us / 1000000u), (unsigned)(boot_us / 100000u % 10u));
+            else
+                boot_state = BOOT_NONE;
+            break;
+        case BOOT_FAILED:
+            snprintf(text, max, "%s", boot_error());
+            break;
+    }
+    return percent;
 }
 
 void opengate_builtin_note_card_return(void) {
@@ -153,7 +220,6 @@ void opengate_builtin_reset(void) {
     readahead_active = false;
     elf_done = false;
     req_seen = false;
-    trigger_seen = false;
     busy_us = time_us_32();
 }
 
@@ -161,6 +227,9 @@ bool opengate_builtin_take_elf_done(uint32_t quiet_us) {
     if (!elf_done || (time_us_32() - last_req_us) < quiet_us)
         return false;
     elf_done = false;
+    boot_us = last_req_us - first_req_us;
+    boot_end_us = time_us_32();
+    boot_state = last_mark >= 12 && last_mark != MARK_NONE ? BOOT_FAILED : BOOT_DONE;
     return true;
 }
 
@@ -179,6 +248,7 @@ bool opengate_builtin_stalled(bool armed, bool busy) {
                      trigger_seen ? STALL_AFTER_TRIGGER_US : STALL_NO_TRIGGER_US;
     if (idle < limit)
         return false;
+    boot_state = BOOT_FAILED;
     opengate_log_note(!armed ? "STALL: boot.irx was read, but BOOT.ELF was not finished" :
                       trigger_seen ? "STALL: trigger page was read, but the exploit did not start" :
                       "STALL: trigger page was never read");
@@ -188,6 +258,9 @@ bool opengate_builtin_stalled(bool armed, bool busy) {
 void opengate_builtin_mount(void) {
     reset_bin_record(28,1);
     opengate_builtin_reset();
+    trigger_seen = irx_seen = false;
+    last_mark = MARK_NONE;
+    elf_read = 0;
 
     // v137: BOOT.IRX is embedded in the firmware; any SD copy is ignored.
     irx_size = OPENGATE_EMBEDDED_IRX_SIZE;
@@ -214,6 +287,7 @@ void opengate_builtin_mount(void) {
 
     diag = irx_pages == 0 ? OPENGATE_DIAG_IRX_MISSING :
            elf_fd < 0 ? OPENGATE_DIAG_ELF_MISSING : OPENGATE_DIAG_FILES_READY;
+    boot_state = elf_fd < 0 ? BOOT_NO_ELF : BOOT_WAIT;
     oglog_session_start();
 }
 
@@ -328,8 +402,14 @@ int opengate_builtin_write(uint32_t page, const void *data) {
  *   '.'          -> all 512 data bytes of ELF page 0-3 were clocked out */
 void __not_in_flash_func(opengate_builtin_note_request)(uint32_t page) {
     last_req_us = time_us_32();
+    if (!req_seen)
+        first_req_us = last_req_us;
     if (page == OPENGATE_ECC_TRIGGER_PAGE)
         trigger_seen = true;
+    else if (page == OPENGATE_IRX_BASE_PAGE)
+        irx_seen = true;
+    else if (page - OPENGATE_MARK_BASE_PAGE < 17u)
+        last_mark = (uint8_t)(page - OPENGATE_MARK_BASE_PAGE);
     req_seen = true;
     if (page == OPENGATE_HANDOVER_PAGE) {
         elf_done = true;
@@ -343,6 +423,8 @@ void __not_in_flash_func(opengate_builtin_note_request)(uint32_t page) {
     if (elf_pages == 0u || rel_i < 0 || (uint32_t)rel_i >= elf_pages)
         return;
     uint32_t rel = (uint32_t)rel_i;
+    if (last_mark == 11u)   /* MMCE gave no answer: the ELF is read as pages */
+        elf_read = (rel + 1u) * 512u;
     if (rel < 4u)
         trace_push((char)('a' + rel));
     else if (rel != elf_pages - 1u)

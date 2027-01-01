@@ -79,6 +79,12 @@ class FirmwareCard:
         self.lib = ctypes.CDLL(library)
         check(self.lib.card_init(elf, len(elf)) == 0, "card_init failed")
 
+    def status(self):
+        """What the sd2psx screen shows: (text, percent)."""
+        text = ctypes.create_string_buffer(17)
+        percent = self.lib.card_status(text)
+        return text.value.decode(), percent
+
     def transaction(self, tx, clocks):
         rx = ctypes.create_string_buffer(clocks)
         overrun = self.lib.card_transaction(bytes(tx), len(tx), rx, clocks)

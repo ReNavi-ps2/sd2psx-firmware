@@ -171,7 +171,6 @@ void sleep_ms(uint32_t ms) { sleep_us(ms * 1000ull); }
 static uint8_t page_data[512];
 static ps2_mcdi_page_t page_state;
 bool ps2_cardman_builtin_active(void) { return true; }
-void ps2_cardman_builtin_elf_closed(void) {}
 bool ps2_cardman_is_accessible(void) { return true; }
 bool ps2_cardman_is_idle(void) { return true; }
 uint32_t ps2_cardman_get_card_size(void) { return 8u * 1024u * 1024u; }
@@ -268,6 +267,7 @@ int card_finished(void) {
     sleep_ms(1000);
     return opengate_builtin_take_elf_done(300000u);
 }
+int card_status(char *text) { return opengate_builtin_status(text, 17); }
 int card_armed(void) { return ps2_mc_opengate_raw_reads(); }
 int card_open_files(void) {
     int n = 0;

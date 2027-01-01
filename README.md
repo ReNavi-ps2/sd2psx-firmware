@@ -7,9 +7,21 @@ card**: the PS2 starts `PSBBN/BB_MMCE.ELF` (the ReNavi loader) straight from the
 microSD card. No exploit has to be installed on a memory card.
 
 > **Status:** boots ReNavi on a real SCPH-70008 (BootROM 2.00). Other models
-> have only been checked in an emulator, on 80 BootROM dumps (1.10–2.50).
+> have only been checked in emulators: every retail BootROM 1.10–2.50 we have
+> starts the test ELF in PCSX2.
 
 The built-in card appears on every power-on and reset, before the PS2 logo.
+
+The sd2psx screen shows the progress: `OpenGate ready`, `Loading 40%` with a
+bar, `Booted in 6.9 s`, or the reason of a failure, see
+[OPENGATE.md, section 10](OPENGATE.md#10-boot-log).
+
+To start without OpenGate:
+- once: hold **both** sd2psx buttons while you turn on the console. This works
+  when the console powers the sd2psx, not when it is already running on USB.
+  (One button starts the bootloader.)
+- always: menu, PS2 settings, **OpenGate: No**, or `OpenGate=OFF` in the `[PS2]`
+  section of `.sd2psx/settings.ini`.
 After the loader has been read, or if the boot fails, your normal card comes
 back to the slot by itself.
 

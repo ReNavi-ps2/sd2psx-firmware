@@ -70,7 +70,6 @@ bool ps2_cardman_is_idle(void);
 
 /* OpenGate builtin card */
 bool ps2_cardman_builtin_active(void);
-void ps2_cardman_builtin_elf_closed(void);
 void ps2_cardman_opengate_notify_reset(void);
 /* BIOS220 late detection: preserve live PIO/auth and gate media commands. */
 void ps2_cardman_opengate_notify_auth_reset(void);

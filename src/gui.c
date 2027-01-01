@@ -45,6 +45,7 @@ static uint64_t time_screen;
 /* Displays the line at the bottom for long pressing buttons */
 static lv_obj_t *g_navbar, *g_progress_bar, *g_progress_text, *g_activity_frame;
 
+static lv_obj_t *opengate_bar;
 static lv_obj_t *scr_switch_nag, *scr_card_switch, *scr_main, *scr_splash, *scr_menu, *main_header;
 static lv_style_t style_inv, src_main_label_style;
 static lv_anim_t src_main_animation_template;
@@ -276,6 +277,31 @@ static void update_main_header(void) {
     }
 }
 
+/* Header and a bar under it while OpenGate has something to say. Redraws only on
+ * a change: a display flush takes about 30 ms and delays the card. */
+static void update_opengate_status(void) {
+    static bool shown;
+    static lv_point_t points[2];
+    char text[17];
+    int percent = opengate_builtin_status(text, sizeof(text));
+
+    if (!text[0]) {
+        if (shown) {
+            shown = false;
+            update_main_header();
+        }
+    } else if (strcmp(lv_label_get_text(main_header), text) != 0) {
+        shown = true;
+        lv_label_set_text(main_header, text);
+        oled_update_last_action_time();
+    }
+    lv_coord_t width = percent > 0 ? (lv_coord_t)(DISPLAY_WIDTH * percent / 100) : 0;
+    if (points[1].x != width) {
+        points[1].x = width;
+        lv_line_set_points(opengate_bar, points, 2);
+    }
+}
+
 void gui_menu_select_mode(uint8_t mode) {
     settings_set_mode(mode);
     gui_request_refresh();
@@ -320,6 +346,11 @@ static void create_main_screen(void) {
     lv_obj_add_event_cb(scr_main, evt_scr_main, LV_EVENT_ALL, NULL);
     main_header = ui_header_create(scr_main, "", true);
     update_main_header();
+
+    opengate_bar = lv_line_create(scr_main);
+    lv_obj_set_pos(opengate_bar, 0, 16);
+    lv_obj_set_style_line_width(opengate_bar, 4, 0);
+    lv_obj_set_style_line_color(opengate_bar, COLOR_FG, 0);
 
     ui_label_create_at(scr_main, 0, 24, "Card");
 
@@ -518,6 +549,8 @@ void gui_init(void) {
         }
         if (settings_get_display_flipped())
             input_flip();
+        /* Both buttons held at start-up skip OpenGate, they do not open the menu. */
+        wait_button_release = input_is_any_down();
 
         lv_init();
 
@@ -754,44 +787,7 @@ void gui_task(void) {
 
 
             update_activity();
-            opengate_diag_t diag = opengate_builtin_diag();
-#ifdef OPENGATE_QUIET
-            diag = OPENGATE_DIAG_IDLE; /* fast build: no OLED status/trace */
-#endif
-            if (diag != OPENGATE_DIAG_IDLE) {
-                const char *status = diag == OPENGATE_DIAG_FILES_READY ? "OG FILES READY" :
-                                     diag == OPENGATE_DIAG_IRX_MISSING ? "OG IRX MISSING" :
-                                     diag == OPENGATE_DIAG_ELF_MISSING ? "OG ELF MISSING" :
-                                     diag == OPENGATE_DIAG_IRX_READ ? "OG IRX READ" :
-                                     diag == OPENGATE_DIAG_IRX_END ? "OG IRX END" :
-                                     diag == OPENGATE_DIAG_RESTORE_READ ? "OG RESTORE READ" :
-                                     diag == OPENGATE_DIAG_RESTORE_END ? "OG RESTORE END" :
-                                     diag == OPENGATE_DIAG_DMA_START ? "OG DMA START" :
-                                     diag == OPENGATE_DIAG_DMA_END ? "OG DMA END" :
-                                     diag == OPENGATE_DIAG_TRAMP_START ? "OG TRAMP START" :
-                                     diag == OPENGATE_DIAG_LINK_OK ? "OG LINK OK" :
-                                     diag == OPENGATE_DIAG_LINK_FAIL ? "OG LINK FAIL" :
-                                     diag == OPENGATE_DIAG_CREATE_OK ? "OG CREATE OK" :
-                                     diag == OPENGATE_DIAG_CREATE_FAIL ? "OG CREATE FAIL" :
-                                     diag == OPENGATE_DIAG_START_OK ? "OG START OK" :
-                                     diag == OPENGATE_DIAG_START_FAIL ? "OG START FAIL" :
-                                     diag == OPENGATE_DIAG_START_CONTEXT ? "OG ST CONTEXT" :
-                                     diag == OPENGATE_DIAG_START_BAD_ID ? "OG ST BAD ID" :
-                                     diag == OPENGATE_DIAG_START_UNKNOWN_ID ? "OG ST UNKNOWN" :
-                                     diag == OPENGATE_DIAG_START_ACTIVE ? "OG ST ACTIVE" :
-                                     diag == OPENGATE_DIAG_START_OTHER ? "OG ST OTHER" :
-                                     diag == OPENGATE_DIAG_ELF_READ ? "OG ELF READ" :
-                                     diag == OPENGATE_DIAG_ELF_END ? "OG ELF END" :
-                                     diag == OPENGATE_DIAG_CARD_RETURN ? "OG CARD RETURN" : "OG SD ERROR";
-                /* Prefer the ordered trace over the single last status. */
-                char tracebuf[34];
-                if (opengate_builtin_trace_str(tracebuf, sizeof(tracebuf)) > 0)
-                    status = tracebuf;
-                /* Redraw only on a status change: OLED flushes can delay card I/O. */
-                if (strcmp(lv_label_get_text(main_header), status) != 0)
-                    lv_label_set_text(main_header, status);
-                oled_update_last_action_time();
-            }
+            update_opengate_status();
         } else {
 
         }

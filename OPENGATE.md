@@ -143,8 +143,9 @@ Runs with the real Sony modules:
 | System | Result |
 | --- | --- |
 | SCPH-70008, sd2psx, MMCE, `BB_MMCE.ELF` (4.9 MB) | ReNavi Linux boots; about 7 s from the first card read to the loaded ELF, the normal card returns |
-| PCSX2 with BootROMs 1.60 (39003), 1.90 (50009), 2.00, 2.20 (77004), 8 MB card image | the test ELF starts |
-| PCSX2 with DTL-H30002 | does not start: the exploit is not reached, reason not known yet |
+| PCSX2, 57 retail BootROMs 1.10–2.50, 8 MB card image | the test ELF starts on all |
+| PCSX2, 9 developer BootROMs | 6 start; `0110AD`, `0120ED` (2000-09-02, same version as DTL-H30002) and `0220AD` (2005-06-20) do not, reason not known yet |
+| PCSX2, `0100J`, `0101J`, DESR `0180J` and `0210J` | do not start, as expected |
 
 | Dumps | Result |
 | --- | --- |
@@ -233,6 +234,19 @@ The card is not damaged physically. To return it to normal use at any time, form
 ---
 
 ## 10. Boot Log
+
+The screen of the sd2psx shows the state in every build:
+
+| Text | Meaning |
+| --- | --- |
+| `OpenGate ready` | the built-in card waits for the console. The text stays during the exploit, because a screen update delays the card |
+| `Loading 40%` | `BB_MMCE.ELF` is being read |
+| `Booted in 6.9 s` | the ELF was sent to the console; time from the first card read. Shown for 15 s |
+| `No BB_MMCE.ELF` | `PSBBN/BB_MMCE.ELF` was not found or is larger than 29 MB |
+| `Not read fully` | the console did not walk the root directory to the end |
+| `Exploit failed` | the cache was in a different state, or this `MCMAN` is not supported |
+| `Bad BB_MMCE.ELF`, `ELF read error` | the ELF is not valid, or could not be read |
+| `Err: ...`, `Loader stopped` | the loader stopped; the log shows the exact checkpoint |
 
 The normal and `-debug` builds contain no OpenGate log. GitHub Actions also makes `sd2psx-opengate-usblog.uf2` (SD2PSX only), which has the log on the SD card and on USB. To build it yourself (section 7), add one of these options to the `cmake` command:
 

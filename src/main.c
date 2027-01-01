@@ -34,8 +34,9 @@ uint flash_capacity = 0;
 uint flash_border = 0;
 
 
-/* reboot to bootloader if either button is held on startup
-   to make the device easier to flash when assembled inside case */
+/* reboot to bootloader if one button is held on startup
+   to make the device easier to flash when assembled inside case;
+   both buttons start without OpenGate, see opengate_wanted() */
 static void check_bootloader_reset(void) {
     /* make sure at least DEBOUNCE interval passes or we won't get inputs */
     for (int i = 0; i < 2 * DEBOUNCE_MS; ++i) {
@@ -43,7 +44,7 @@ static void check_bootloader_reset(void) {
         sleep_ms(1);
     }
 
-    if (input_is_down_raw(0) || input_is_down_raw(1))
+    if (!input_is_down_raw(0) != !input_is_down_raw(1))
         reset_usb_boot(0, 0);
 }
 
