@@ -356,12 +356,15 @@ static void draw_channels(lv_event_t *event) {
 static int hold_percent = -1;
 
 static void draw_hold(lv_event_t *event) {
-    const int width = lv_obj_get_width(lv_event_get_target(event));
-    draw_box(event, 0, 6, width, 4, false);
-    draw_box(event, 0, 6, width * hold_percent / 100, 4, true);
+    lv_obj_t *band = lv_event_get_target(event);
+    const int width = lv_obj_get_width(band), height = lv_obj_get_height(band);
+    if (hold_percent == 100)
+        draw_box(event, 0, 0, width, height, true);
+    else
+        draw_box(event, 0, height - 3, width * hold_percent / 100, 3, true);
 }
 
-/* Replaces "Menu" while a button is held. The card changes when the button is released. */
+/* Replaces the whole bottom line while a button is held. The card changes when the button is released. */
 static void update_hold(void) {
     int percent = wait_button_release ? -1 : input_hold_percent();
     if (percent == hold_percent)
@@ -369,11 +372,17 @@ static void update_hold(void) {
     hold_percent = percent;
     if (percent < 0) {
         lv_obj_add_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(main_left_hint, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(main_menu_hint, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(main_right_hint, LV_OBJ_FLAG_HIDDEN);
         return;
     }
-    lv_label_set_text_static(lv_obj_get_child(main_hold, 0), percent == 100 ? "RELEASE" : "HOLD");
+    lv_obj_t *text = lv_obj_get_child(main_hold, 0);
+    lv_label_set_text_static(text, percent == 100 ? "RELEASE" : "KEEP HOLDING");
+    lv_obj_set_style_text_color(text, percent == 100 ? COLOR_BG : COLOR_FG, 0);
+    lv_obj_add_flag(main_left_hint, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(main_menu_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(main_right_hint, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clear_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
     lv_obj_invalidate(main_hold);
 }
@@ -685,10 +694,8 @@ static void create_main_screen(void) {
     main_right_hint = ui_label_create(scr_main, "Ch >");
     lv_obj_align(main_right_hint, LV_ALIGN_TOP_RIGHT, 0, 54);
 
-    main_hold = ui_drawn(scr_main, 46, 53, 36, 10, draw_hold);
-    lv_obj_t *hold = ui_label_create(main_hold, "");
-    lv_obj_set_style_text_font(hold, &gui_tiny_font, 0);
-    lv_obj_align(hold, LV_ALIGN_TOP_MID, 0, 0);
+    main_hold = ui_drawn(scr_main, 0, 51, DISPLAY_WIDTH, 13, draw_hold);
+    lv_obj_align(ui_label_create(main_hold, ""), LV_ALIGN_TOP_MID, 0, 1);
     lv_obj_add_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
 
     g_write_indicator = lv_obj_create(scr_main);
