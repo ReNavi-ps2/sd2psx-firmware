@@ -74,6 +74,8 @@ Generated synthetically by `ps2_boot/gen_builtin_data.py` — no donor `base_car
 A directory cluster and its FAT cluster are normally loaded in pairs, which would put FAT clusters on even loads only. Directory clusters `0` and `1` share one FAT cluster to shift this by one. Any change of the chain in `gen_builtin_data.py` must keep these numbers.
 
 ### Developer consoles (DTL-H)
+OpenGate on sd2psx supports both kinds of developer consoles described here, old and usual, with the same firmware file. An ordinary memory card can boot only the usual kind. Checked in the boot test, not yet on a console.
+
 #### How they differ from retail consoles
 The BootROM of a developer console (`D` as the sixth character of ROMVER, DEX below) is almost the retail one of the same version. `KERNEL`, `MCMAN` and `XMCMAN` are identical. `SECRMAN`, the module that authenticates memory cards, is always different; the rest is logos, boot lists and version strings, in some versions also the PS1 driver, and `OSDSYS` in 2.20.
 
@@ -90,7 +92,7 @@ ROMVER does not tell the two DEX kinds apart: both `0120ED` BootROMs report `012
 
 **FreeMcBoot on old DEX.** It is a KELF. `secrman_for_tool` has no functions to decrypt one and does not register them in `MODLOAD`, so the loader of the BootROM returns an error (`-201`) for every KELF. Another card or a new installation does not help. OpenGate does not use KELF files.
 
-#### Why old DEX need another exploit
+#### Why old DEX need their own variant of the exploit
 Cache buffer 4 is where the chain above begins. These are the addresses for BootROM 1.20:
 
 | | Retail and usual DEX | Old DEX |
@@ -99,7 +101,7 @@ Cache buffer 4 is where the chain above begins. These are the addresses for Boot
 | Descriptor table | `0x68F30` | `0x67730` |
 | Buffer 0 | `0x5FF30` | `0x5E730` |
 | Buffer 4 | `0x60F30`, bit 15 clear | `0x5F730`, bit 15 set |
-| Buffer 4 with bit 15 flipped | `0x68F30`: the table | `0x57730`: code of `XMCMAN`, the exploit fails |
+| Buffer 4 with bit 15 flipped | `0x68F30`: the table | `0x57730`: code of `XMCMAN`, the retail variant does not work |
 | Buffer 0 with `0x39000` flipped | `0x66F30`: buffer 28, not used any more | `0x67730`: the table |
 
 The addresses for old DEX are calculated from the module sizes. The same calculation gives the known addresses of the retail BootROMs.
@@ -190,13 +192,12 @@ Runs with the real Sony modules:
 | SCPH-70008, sd2psx, MMCE, `BB_MMCE.ELF` (4.9 MB) | ReNavi Linux boots; 3.7 s from the first card read to the loaded ELF (7 s before `mmce_stream()`), the normal card returns |
 | The same, self-extracting `BB_MMCE.ELF` (LZ4, 1.9 MB) | 1.9 s, and 0.09 s to unpack |
 | PCSX2, 57 retail BootROMs 1.10–2.50, 8 MB card image | the test ELF starts on all |
-| PCSX2, 9 developer BootROMs, 8 MB card image | 6 start; `0110AD`, `0120ED` (2000-09-02, DTL-H30002) do not because of the short `SECRMAN` (section 3), `0220AD` (2005-06-20) for an unknown reason |
-| sd2psx on DTL-H30001, DTL-H30002 | Not tested yet. In the boot test `0110AD`, `0120ED` and `0150JD` pass with the address of `XMCMAN` calculated from the module sizes |
+| PCSX2, 9 developer BootROMs, **ordinary 8 MB card image** (not sd2psx) | 6 start. `0110AD` and `0120ED` of 2000-09-02 cannot start from an ordinary card, only from sd2psx (section 3). `0220AD` of 2005-06-20 does not start, reason unknown |
 | PCSX2, `0100J`, `0101J`, DESR `0180J` and `0210J` | do not start, as expected |
 
 | Dumps | Result |
 | --- | --- |
-| 80 with `XMCMAN` (`1.10`–`2.50`, retail and DEX) | Pass: MMCE, raw pages, and both images for a regular card |
+| 80 with `XMCMAN` (`1.10`–`2.50`, retail and DEX) | Pass on sd2psx: MMCE and raw pages. Both images for a regular card pass too, except on `0110AD`, `0120ED` of 2000-09-02 and `0150JD` |
 | 7 arcade (`0100TZ`, `MCMAN 2.03`) | One dump tried: passes for every likely `MCMAN` load address; the real address is unknown |
 | 10 with `MCMAN 1.01` (`0100`/`0101`, DESR `0180`/`0210`, PS3 `0220JD20121227`) | **Not supported**: the page reader has a different stack frame, `stage1` does not hook it |
 | 5 damaged dumps (`0170EC` x2, `0200EC`, `0220EC`, `0230EC`) | Not testable; the same versions pass from intact dumps |
