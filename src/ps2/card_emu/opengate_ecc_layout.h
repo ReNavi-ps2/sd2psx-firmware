@@ -5,6 +5,14 @@
 #define OPENGATE_ECC_B9 0x55u
 #define OPENGATE_ECC_B10 0x86u
 #define OPENGATE_ECC_B11 0x86u
+/* Developer consoles: ECC for each of the five reads, the directory pages (DEX_PAGE and + 1)
+   that are replaced, their FAT page, and the replacements */
+#define OPENGATE_DEX_ECC {{0x66, 0xc6, 0xc6}, {0x55, 0xc6, 0xc6}, {0x22, 0xc5, 0xc5}, {0x33, 0xc5, 0xc5}, {0x55, 0x86, 0x86}}
+#define OPENGATE_DEX_PAGE 8786u
+#define OPENGATE_DEX_FAT_PAGE 52u
+#define OPENGATE_DEX_DESC_PAGE 80u
+#define OPENGATE_DEX_SYSCLIB_PAGE 16331u
+#define OPENGATE_DEX_STAGE1_PAGE 16316u
 #define OPENGATE_PAYLOAD_FIRST_PAGE 16288u
 #define OPENGATE_RESTORE_LAST_PAGE 16343u
 #endif

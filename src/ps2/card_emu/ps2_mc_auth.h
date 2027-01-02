@@ -13,3 +13,5 @@ void __time_critical_func(generateIvSeedNonce)(void);
 extern bool ps2_mc_auth_keyStoreResetRequired();
 extern void ps2_mc_auth_keyStoreResetAck();
 extern bool ps2_mc_auth_isValid();
+/* The console authenticated the card without choosing a key: SECRMAN of a developer console. */
+extern bool ps2_mc_auth_is_dex(void);

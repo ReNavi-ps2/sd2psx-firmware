@@ -73,6 +73,50 @@ Generated synthetically by `ps2_boot/gen_builtin_data.py` — no donor `base_car
 
 A directory cluster and its FAT cluster are normally loaded in pairs, which would put FAT clusters on even loads only. Directory clusters `0` and `1` share one FAT cluster to shift this by one. Any change of the chain in `gen_builtin_data.py` must keep these numbers.
 
+### Developer consoles (DTL-H)
+#### How they differ from retail consoles
+The BootROM of a developer console (`D` as the sixth character of ROMVER, DEX below) is almost the retail one of the same version. `KERNEL`, `MCMAN` and `XMCMAN` are identical. `SECRMAN`, the module that authenticates memory cards, is always different; the rest is logos, boot lists and version strings, in some versions also the PS1 driver, and `OSDSYS` in 2.20.
+
+| | Retail | DEX, usual | DEX, old |
+| --- | --- | --- | --- |
+| `SECRMAN` | `secrman_for_cex` | `secrman_for_dex` | `secrman_for_tool` |
+| Found in | all retail BootROMs | `0120ED` and `0150AD`/`0150ED` with a build date in 2003, all from 1.70 on | `0110AD` (DTL-H30001), `0120ED` of 2000-09-02 (DTL-H30002), `0150JD` of 2001-01-18 |
+| Selects the card key (command `0xF7`) | yes | no, the card stays on the developer key | no |
+| Starts KELF files (FreeMcBoot and the like) | yes | yes, with developer keys | no: there is no decryption code |
+| Size in IOP memory | `0x3400` | `0x3400` | `0x1C00` |
+| `XMCMAN` in memory | usual address | usual address | `0x1800` lower |
+
+ROMVER does not tell the two DEX kinds apart: both `0120ED` BootROMs report `0120ED20000902`. The date in `EXTINFO` does (PS2Ident shows it as *Boot EXTINFO*): `20000902` is the old kind, `20030110` the usual one. BootROMs 1.00 and 1.01 are not supported on any console.
+
+**FreeMcBoot on old DEX.** It is a KELF. `secrman_for_tool` has no functions to decrypt one and does not register them in `MODLOAD`, so the loader of the BootROM returns an error (`-201`) for every KELF. Another card or a new installation does not help. OpenGate does not use KELF files.
+
+#### Why old DEX need another exploit
+Cache buffer 4 is where the chain above begins. These are the addresses for BootROM 1.20:
+
+| | Retail and usual DEX | Old DEX |
+| --- | --- | --- |
+| `XMCMAN` | `0x4EF30` | `0x4D730` |
+| Descriptor table | `0x68F30` | `0x67730` |
+| Buffer 0 | `0x5FF30` | `0x5E730` |
+| Buffer 4 | `0x60F30`, bit 15 clear | `0x5F730`, bit 15 set |
+| Buffer 4 with bit 15 flipped | `0x68F30`: the table | `0x57730`: code of `XMCMAN`, the exploit fails |
+| Buffer 0 with `0x39000` flipped | `0x66F30`: buffer 28, not used any more | `0x67730`: the table |
+
+The addresses for old DEX are calculated from the module sizes. The same calculation gives the known addresses of the retail BootROMs.
+
+#### How OpenGate works on DEX
+1. **Recognition.** The firmware sees an authentication without `0xF7` and treats the console as DEX (`ps2_mc_auth_is_dex()`). This needs the card type **Retail** in the settings. Old and usual DEX send the same commands, so the firmware serves both at once.
+2. **Trigger.** `MCMAN` reads page `51` five times, because it retries after every correction. One ECC flips one bit, and each read gets its own ECC (`DEX_FLIPS` in `gen_builtin_data.py`): four flips in descriptor 0 (`0x39000`) and one in descriptor 4 (`0x8000`).
+3. **Table.** Load 36 (pages `8786..8787`) goes to buffer 0. Its first page is replaced with the fake descriptors (page `80`), the second with the original bytes of `sysclib`, because on old DEX it is written over them.
+4. **Fork.** The next page shows what happened (`opengate_map_page()` in `ps2_mc_commands.c`):
+   - page `52`, the FAT page of this cluster: the table was not hit. This is a usual DEX, and the chain goes on through descriptor 4 as on a retail console;
+   - any other page: the table was hit. This is an old DEX. All buffers now point to `0x8FE0`, so the cluster asked for is replaced with `stage1` (pages `16316..16317`).
+5. From `stage1` on, everything is the same as on a retail console.
+
+On BootROMs from 1.70 on, descriptor 0 points into the code of `XMCMAN` after the flips instead of buffer 28, and one cluster is written there. The boot test passes with it.
+
+Retail consoles get exactly the same bytes as before. An ordinary memory card has a fixed ECC, the same for all five reads, so it does not boot old DEX.
+
 ---
 
 ## 4. Components
@@ -146,7 +190,8 @@ Runs with the real Sony modules:
 | SCPH-70008, sd2psx, MMCE, `BB_MMCE.ELF` (4.9 MB) | ReNavi Linux boots; 3.7 s from the first card read to the loaded ELF (7 s before `mmce_stream()`), the normal card returns |
 | The same, self-extracting `BB_MMCE.ELF` (LZ4, 1.9 MB) | 1.9 s, and 0.09 s to unpack |
 | PCSX2, 57 retail BootROMs 1.10–2.50, 8 MB card image | the test ELF starts on all |
-| PCSX2, 9 developer BootROMs | 6 start; `0110AD`, `0120ED` (2000-09-02, same version as DTL-H30002) and `0220AD` (2005-06-20) do not, reason not known yet |
+| PCSX2, 9 developer BootROMs, 8 MB card image | 6 start; `0110AD`, `0120ED` (2000-09-02, DTL-H30002) do not because of the short `SECRMAN` (section 3), `0220AD` (2005-06-20) for an unknown reason |
+| sd2psx on DTL-H30001, DTL-H30002 | Not tested yet. In the boot test `0110AD`, `0120ED` and `0150JD` pass with the address of `XMCMAN` calculated from the module sizes |
 | PCSX2, `0100J`, `0101J`, DESR `0180J` and `0210J` | do not start, as expected |
 
 | Dumps | Result |

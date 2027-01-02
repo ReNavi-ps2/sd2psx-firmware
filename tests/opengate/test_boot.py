@@ -26,6 +26,7 @@ VARIANTS = {
     "card": "ordinary memory card with the MC image",
     "card-mmce": "ordinary memory card with the MMCE image, no MMCE answer",
 }
+FIRMWARE_VARIANTS = ("mmce", "pages")
 
 
 def blob(path):
@@ -124,6 +125,12 @@ def known_bases():
         return {a: int(b, 16) for a, b in (line.split() for line in f if line.strip() and line[0] != "#")}
 
 
+def module_block(elf):
+    """Memory that LOADCORE takes for a module: a header of 0x30 bytes, rounded up to 0x100."""
+    segments = (struct.unpack_from("<8I", elf, u32(elf, 28) + 32 * i) for i in range(struct.unpack_from("<H", elf, 44)[0]))
+    return (max(s[2] + s[5] for s in segments if s[0] == 1) + 0x30 + 0xFF) & ~0xFF
+
+
 def romver(rom):
     return rom_file(rom, "ROMVER")[:14].decode("latin1")
 
@@ -160,8 +167,10 @@ def boot(options):
         iop.install_sysclib(original)
         real = {("sysclib", 12): iop.SYSCLIB_MEMCPY}
         # As on all known consoles, bit 15 of the address of cache buffer 4 is clear.
-        base = next(b for b in range(0x50000, 0x60000, 0x100)
-                    if not cache_layout(relocate(mcman, b))[1] + 0x1000 & 0x8000)
+        # Consoles with the short SECRMAN: it is set, see DEX_FLIPS in gen_builtin_data.py.
+        bits = (0x39000, 0x18000) if options.short_secrman else (0x8000, 0)
+        base = next(b for b in range(0x40000, 0x60000, 0x100)
+                    if cache_layout(relocate(mcman, b))[1] + (0 if options.short_secrman else 0x1000) & bits[0] == bits[1])
     image = relocate(mcman, base)
     if not options.rom:
         # ld turns "jal" into "bal"; the boot ROM has "jal", and stage1 compares it.
@@ -172,6 +181,7 @@ def boot(options):
                 struct.pack_into("<I", image, at, 0x0C000000 | (base + at + 4 + 4 * offset) >> 2)
     descriptors, buffers = cache_layout(image)
     iop.link(image, base, real)
+    iop.dex = options.dex
     iop.call(base + u32(mcman, 24), 0, 0, what="mcman _start")
     iop.write(0x1F7000, BOOT_FILE)
 
@@ -261,21 +271,25 @@ def rom_jobs(folder, elf, options):
         except (ValueError, KeyError, struct.error, Failure):
             print("SKIP %s: not a PS2 boot ROM, damaged, or an unsupported MCMAN" % os.path.basename(path))
             continue
-        roms.append((path, version, modules))
+        # Developer consoles up to 1.50 can have a short SECRMAN; what follows it is loaded lower.
+        shift = 0x3400 - module_block(rom_file(rom, "SECRMAN"))
+        roms.append((path, version, modules, shift))
         if version in bases:
             families.setdefault(modules, set()).add(bases[version] - export(image, 18))
-    for path, version, modules in roms:
+    for path, version, modules, shift in roms:
         found = families.get(modules)
         if version in bases:
             found = {bases[version] - export(relocate(modules[0], 0), 18)}
         if not found:
             print("SKIP %s (%s): mcman base unknown" % (os.path.basename(path), version))
             continue
-        for base in sorted(found):
-            for variant in VARIANTS:
+        dex = version[5] == "D"
+        for base in sorted(b - shift for b in found):
+            # The ECC of an ordinary card is fixed: it cannot boot with the short SECRMAN.
+            for variant in FIRMWARE_VARIANTS if shift else VARIANTS:
                 jobs.append(("%s %s, %s" % (os.path.basename(path), version, variant),
                              ["--variant", variant, "--elf", elf, "--card", options.card,
-                              "--rom", path, "--base", hex(base)]))
+                              "--rom", path, "--base", hex(base)] + ["--dex"] * dex))
     return jobs
 
 
@@ -289,6 +303,8 @@ def main():
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--variant", choices=VARIANTS, help=argparse.SUPPRESS)
     parser.add_argument("--rom", help=argparse.SUPPRESS)
+    parser.add_argument("--dex", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--short-secrman", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--base", type=lambda x: int(x, 0), help=argparse.SUPPRESS)
     options = parser.parse_args()
     if options.worker:
@@ -305,6 +321,10 @@ def main():
             jobs += [("model, %s, %s" % (variant, name),
                       ["--variant", variant, "--elf", path, "--card", options.card, "--mcman", options.mcman])
                      for name, path in elfs.items() for variant in VARIANTS]
+            jobs += [("model, %s, developer console%s" % (variant, ", short SECRMAN" if short else ""),
+                      ["--variant", variant, "--elf", next(iter(elfs.values())), "--card", options.card,
+                       "--mcman", options.mcman, "--dex"] + short)
+                     for variant in FIRMWARE_VARIANTS for short in ([], ["--short-secrman"])]
         if options.roms:
             jobs += rom_jobs(options.roms, next(iter(elfs.values())), options)
         if not jobs:

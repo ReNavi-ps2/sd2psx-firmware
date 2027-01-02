@@ -155,6 +155,7 @@ class Iop:
         self.ee = bytearray(32 << 20)
         self.dma, self.events, self.module = [], [], {}
         self.has_sio2man = True
+        self.dex = False
         for base in (0, 0xA0000000):
             self.u.hook_add(UC_HOOK_CODE, self._stub, begin=base + self.STUBS, end=base + self.STUBS + 0xFFF)
         self._libraries()
@@ -269,7 +270,11 @@ class Iop:
         return 1
 
     def secrman_6(self):
-        return 1            # SecrAuthCard: accepted
+        """SecrAuthCard: accepted. The card sees how it starts; only a retail one selects a key."""
+        for tx in (b"\x81\xf3", b"\x81\xf7\x01", b"\x81\xf0\x00"):
+            if tx[1] != 0xF7 or not self.dex:
+                self.card.transaction(tx, 5)
+        return 1
 
     def thbase_4(self):
         self.module["thread"] = struct.unpack("<5I", self.read(self.arg(0), 20))

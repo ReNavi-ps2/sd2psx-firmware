@@ -43,6 +43,8 @@ uint8_t hostkey[9];
 
 static bool request_keystore_reset = false;
 static bool auth_valid = false;
+static bool key_selected = false;
+static volatile bool console_dex = false;
 enum {
     AUTH_STATE_IDLE,
     AUTH_STATE_WAIT_CONFIRM
@@ -530,7 +532,12 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_auth)(voi
     receiveOrNextCmd(&subcmd);
     log(LOG_TRACE, "MC Auth: %02X\n", subcmd);
     switch (subcmd) {
-        case 0x0: ps2_mc_auth_probe(); break;
+        case 0x0:
+            /* Start of the authentication. A retail SECRMAN has sent 0xF7 just before. */
+            console_dex = !key_selected;
+            key_selected = false;
+            ps2_mc_auth_probe();
+            break;
         case 0x1: ps2_mc_auth_getIv(); break;
         case 0x2: ps2_mc_auth_getSeed(); break;
         case 0x3: ps2_mc_auth_dummy3(); break;
@@ -557,6 +564,10 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_auth)(voi
     }
 }
 
+bool __time_critical_func(ps2_mc_auth_is_dex)(void) {
+    return console_dex && settings_get_ps2_variant() == PS2_VARIANT_RETAIL;
+}
+
 enum KeySelectParams {
     REQUEST_DEX = 0,
     REQUEST_CEX = 1,
@@ -573,6 +584,7 @@ enum KeySelectParams {
   */
 
 inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_auth_keySelect)(void) {
+    key_selected = true;
     // TODO: it fails to get detected at all when ps2_magicgate==0, check if it's intentional
     uint8_t _ = 0U;
     /* SIO_MEMCARD_KEY_SELECT */

@@ -47,6 +47,7 @@ void opengate_builtin_note_request(uint32_t p) { (void)p; }
 void opengate_builtin_note_delivered(uint32_t p) { (void)p; }
 void opengate_log_request(uint32_t p, bool builtin) { (void)p; (void)builtin; }
 bool ps2_mc_auth_isValid(void) { return true; }
+bool ps2_mc_auth_is_dex(void) { return false; }
 bool ps2_mc_data_interface_delay_required(void) { return false; }
 bool ps2_mc_data_interface_data_available(void) { return true; }
 void ps2_mc_data_interface_setup_read_page(uint32_t p, bool ahead, bool wait) {

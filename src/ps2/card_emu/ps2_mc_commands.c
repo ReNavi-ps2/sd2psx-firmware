@@ -44,7 +44,14 @@ uint64_t last_response;
 static opengate_ecc_policy_t opengate_policy;
 static volatile bool opengate_raw_reads;
 bool ps2_mc_opengate_raw_reads(void) { return opengate_raw_reads; }
+/* Developer consoles, see DEX_FLIPS in ps2_boot/gen_builtin_data.py. */
+static const uint8_t __not_in_flash("opengate_dex") opengate_dex_ecc[5][3] = OPENGATE_DEX_ECC;
+static unsigned opengate_trigger_reads;     /* reads of the trigger page in a row, 1..5 */
+static enum { DEX_IDLE, DEX_TABLE_SENT, DEX_STAGE1 } opengate_dex_state;
+static uint32_t opengate_dex_cluster;       /* the one that gets stage1 */
 void ps2_mc_opengate_mount(bool boot) {
+    opengate_trigger_reads = 0;
+    opengate_dex_state = DEX_IDLE;
     opengate_policy = (opengate_ecc_policy_t){boot, false};
     opengate_raw_reads = boot;
 }
@@ -140,6 +147,35 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_cmd_setWr
     log(LOG_TRACE, "> WA %u\n", raw.addr);
 }
 
+/* The page to send for a request of the built-in card.
+ * On developer consoles directory cluster OPENGATE_DEX_PAGE has the fake cache table. With the
+ * short SECRMAN it is written over the real one, and the next cluster, whatever it is, over
+ * SYSCLIB: that has to be stage1. Otherwise the FAT page of this cluster comes next. */
+static uint32_t __time_critical_func(opengate_map_page)(uint32_t page) {
+    if (page == OPENGATE_ECC_TRIGGER_PAGE) {
+        if (++opengate_trigger_reads > 5u)
+            opengate_trigger_reads = 1;
+        opengate_dex_state = DEX_IDLE;
+        return page;
+    }
+    opengate_trigger_reads = 0;
+    if (!opengate_policy.armed || !ps2_mc_auth_is_dex())
+        return page;
+    if (opengate_dex_state == DEX_TABLE_SENT && page != OPENGATE_DEX_PAGE + 1u) {
+        opengate_dex_state = page == OPENGATE_DEX_FAT_PAGE ? DEX_IDLE : DEX_STAGE1;
+        opengate_dex_cluster = page >> 1;
+    }
+    if (opengate_dex_state == DEX_STAGE1 && page >> 1 == opengate_dex_cluster)
+        return OPENGATE_DEX_STAGE1_PAGE + (page & 1u);
+    if (page == OPENGATE_DEX_PAGE)
+        return OPENGATE_DEX_DESC_PAGE;
+    if (page == OPENGATE_DEX_PAGE + 1u) {
+        opengate_dex_state = DEX_TABLE_SENT;
+        return OPENGATE_DEX_SYSCLIB_PAGE;
+    }
+    return page;
+}
+
 inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_cmd_setReadAddress)(void) {
     uint8_t _ = 0U;
     /* set address for read */
@@ -157,7 +193,7 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_cmd_setRe
     receiveOrNextCmd(&raw.a[2]);
     delayed_response(0xFF, PS2_MAX_ACK_DELAY_SHORT, __func__);
     receiveOrNextCmd(&raw.a[3]);
-    read_sector = raw.addr;
+    read_sector = ps2_cardman_builtin_active() ? opengate_map_page(raw.addr) : raw.addr;
     /* No look-ahead for the built-in card: every page the console asks for
      * must be a real, logged read (see opengate_builtin.c's trace log). */
     ps2_mc_data_interface_setup_read_page(read_sector, !ps2_cardman_builtin_active(), false);
@@ -313,9 +349,14 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_cmd_readD
                 }
                 b = readecc[readptr - PS2_PAGE_SIZE];
                 if (ps2_cardman_builtin_active() && opengate_policy.armed && read_sector == OPENGATE_ECC_TRIGGER_PAGE) {
-                    if (readptr == PS2_PAGE_SIZE + 9) b = OPENGATE_ECC_B9;
-                    if (readptr == PS2_PAGE_SIZE + 10) b = OPENGATE_ECC_B10;
-                    if (readptr == PS2_PAGE_SIZE + 11) b = OPENGATE_ECC_B11;
+                    if (opengate_trigger_reads && ps2_mc_auth_is_dex()) {
+                        if (readptr - (PS2_PAGE_SIZE + 9) < 3u)
+                            b = opengate_dex_ecc[opengate_trigger_reads - 1u][readptr - (PS2_PAGE_SIZE + 9)];
+                    } else {
+                        if (readptr == PS2_PAGE_SIZE + 9) b = OPENGATE_ECC_B9;
+                        if (readptr == PS2_PAGE_SIZE + 10) b = OPENGATE_ECC_B10;
+                        if (readptr == PS2_PAGE_SIZE + 11) b = OPENGATE_ECC_B11;
+                    }
                 }
             }
 

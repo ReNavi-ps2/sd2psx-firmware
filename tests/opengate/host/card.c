@@ -212,7 +212,7 @@ void reset_bin_wire(uint32_t cmd, uint32_t now, uint32_t gap) { (void)cmd; (void
 void reset_bin_subcommand(uint32_t cmd) { (void)cmd; }
 
 /* Referenced by the compiled files, not reached by the boot. */
-int cardman_fd = -1, ps2_magicgate;
+int cardman_fd = -1, ps2_magicgate = 1;
 uint8_t ps2_civ[8];
 typeof(dbgcon) dbgcon;
 void multicore_lockout_victim_init(void) {}

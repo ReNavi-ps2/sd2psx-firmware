@@ -67,6 +67,7 @@ If you want to start OPL, wLaunchELF or PS2BBL, use the original OpenGate.
 | --- | --- |
 | 2.00, SCPH-70008 | Works, checked on the console |
 | Other 1.10–2.50, retail and developer (DTL-H) | Expected to work |
+| DTL-H30001, DTL-H30002 (BootROM of 2000) | Expected to work with sd2psx, not yet checked on a console. An ordinary memory card does not boot them, and FreeMcBoot cannot run on them: [why](OPENGATE.md#developer-consoles-dtl-h) |
 | Arcade (`0100TZ`) | Probably, not fully checked |
 | 1.00, 1.01, PSX DESR, PS3 | Not supported |
 

@@ -24,6 +24,13 @@ ECC_TRIGGER_PAGE = 51        # fat_cl = 25, 2nd page (load 35)
 FAKE_DESC_PAGE = 80          # fat_cl = 40, 1st page (load 39)
 DESC_CLUSTER = 8115          # FAT offset 179: must be >= 128, only page 81 lands at 0x91E0
 STAGE1_CLUSTER = 8117
+# Developer consoles (sd2psx only). Old ones have a short SECRMAN ("secrman_for_tool"):
+# XMCMAN is loaded 0x1800 lower, bit 15 of entry 4's pointer is already set there, and
+# the table is reached from entry 0 (load 36) with four other bits. The page is read
+# five times, so the firmware gives every read its own ECC and covers both layouts.
+# (byte past the end of the last buffer, bit)
+DEX_FLIPS = [(0x05, 4), (0x05, 7), (0x06, 0), (0x06, 1), (0x45, 7)]
+DEX_CLUSTER = 17 * 256       # load 36
 STAGE1_PAGE = (ALLOC_OFFSET + STAGE1_CLUSTER) * 2   # 16316
 IRX_BASE_PAGE = 16288
 RESTORE_BASE_PAGE = 16330
@@ -164,6 +171,12 @@ def build_synthetic_pages() -> dict:
     return pages
 
 
+def ecc_flip(good: bytes, byte: int, bit: int) -> tuple:
+    """ECC of the last 128 bytes of a page that makes MCMAN flip a bit `byte` bytes past its end."""
+    i = 128 + byte
+    return good[9] ^ (bit << 4 | bit ^ 7), good[10] ^ i ^ 0x7F, good[11] ^ i
+
+
 def main():
     pages = build_synthetic_pages()
 
@@ -186,9 +199,10 @@ def main():
     for k in range(4):
         pages[STAGE2_BASE_PAGE + k] = s2[k * 512:(k + 1) * 512]
 
-    # Compute exact trigger ECC bytes for the trigger page (syndrome 0x70, 0xBA, 0xC5)
+    # ECC of the trigger page: bit 15 of the pointer in entry 4 (4 * 16 + 4 + 1 = 0x45)
     ecc53 = calc_ecc12(pages[ECC_TRIGGER_PAGE])
-    b9, b10, b11 = ecc53[9] ^ 0x70, ecc53[10] ^ 0xBA, ecc53[11] ^ 0xC5
+    b9, b10, b11 = ecc_flip(ecc53, 0x45, 7)
+    dex = ", ".join("{0x%02x, 0x%02x, 0x%02x}" % ecc_flip(ecc53, *flip) for flip in DEX_FLIPS)
     ECC_HEADER.write_text(
         "#ifndef OPENGATE_ECC_LAYOUT_H\n"
         "#define OPENGATE_ECC_LAYOUT_H\n"
@@ -197,6 +211,14 @@ def main():
         f"#define OPENGATE_ECC_B9 0x{b9:02x}u\n"
         f"#define OPENGATE_ECC_B10 0x{b10:02x}u\n"
         f"#define OPENGATE_ECC_B11 0x{b11:02x}u\n"
+        "/* Developer consoles: ECC for each of the five reads, the directory pages (DEX_PAGE and + 1)\n"
+        "   that are replaced, their FAT page, and the replacements */\n"
+        f"#define OPENGATE_DEX_ECC {{{dex}}}\n"
+        f"#define OPENGATE_DEX_PAGE {(ALLOC_OFFSET + DEX_CLUSTER) * 2}u\n"
+        f"#define OPENGATE_DEX_FAT_PAGE {(FAT_FIRST_CLUSTER + DEX_CLUSTER // 256) * 2}u\n"
+        f"#define OPENGATE_DEX_DESC_PAGE {FAKE_DESC_PAGE}u\n"
+        f"#define OPENGATE_DEX_SYSCLIB_PAGE {RESTORE_BASE_PAGE + 1}u\n"
+        f"#define OPENGATE_DEX_STAGE1_PAGE {STAGE1_PAGE}u\n"
         f"#define OPENGATE_PAYLOAD_FIRST_PAGE {IRX_BASE_PAGE}u\n"
         f"#define OPENGATE_RESTORE_LAST_PAGE {STAGE2_BASE_PAGE + 3}u\n"
         "#endif\n"
