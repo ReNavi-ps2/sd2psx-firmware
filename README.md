@@ -50,14 +50,16 @@ If you want to start OPL, wLaunchELF or PS2BBL, use the original OpenGate.
        └── psbbn.img
    ```
 
-2. Hold the sd2psx button while connecting it to the computer over USB. Copy
-   `sd2psx.uf2` to the `RPI-RP2` drive that appears.
+2. Download the file for your board from
+   [Releases](https://github.com/ReNavi-ps2/sd2psx-firmware/releases/latest)
+   (`sd2psx.uf2` for the sd2psx). Hold the sd2psx button while connecting it to
+   the computer over USB and copy the file to the `RPI-RP2` drive that appears.
 3. In the sd2psx settings, set the PS2 card type to **Retail**, also for
    developer consoles (DTL-H).
 4. Insert the sd2psx in memory card slot 1 and turn on the console.
 
-`BB_MMCE.ELF` is almost 5 MB, so the screen can stay black for a few seconds
-while it loads.
+`BB_MMCE.ELF` takes about 2 seconds to load. Older uncompressed builds of it
+(almost 5 MB) keep the screen black for longer.
 
 ## Supported consoles
 
