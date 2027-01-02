@@ -15,6 +15,7 @@ int input_is_down_raw(int idx);
 void input_flush(void);
 void input_ignore_held(void);
 int input_is_any_down(void);
+int input_hold_percent(void);
 
 enum {
     INPUT_KEY_NEXT = 50,

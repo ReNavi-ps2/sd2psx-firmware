@@ -28,6 +28,7 @@ typedef struct {
     uint8_t prev_state;
     uint64_t hold_start;
     uint8_t suppressed;
+    uint8_t held; /* the hold event was sent, the button is still down */
 } btn_t;
 
 static btn_t buttons[BTN_CNT] = {
@@ -107,7 +108,7 @@ static void input_process(void) {
                     else if (i == 2)
                         last_pressed = INPUT_KEY_BOOT;
 #endif
-                    buttons[i].suppressed = 1;
+                    buttons[i].suppressed = buttons[i].held = 1;
                 }
             }
             /* if the button was released faster than HOLD_START_MS it's a press */
@@ -128,12 +129,31 @@ static void input_process(void) {
 
     for (int i = 0; i < BTN_CNT; ++i) {
         buttons[i].prev_state = buttons[i].state;
+        if (!buttons[i].state)
+            buttons[i].held = 0;
         /* un-suppress buttons that get released */
         if (!buttons[i].state && !buttons[i].raw)
             buttons[i].suppressed = 0;
     }
 
 }
+/* How far the button that is down now is from a hold: -1 for none, 100 once the
+ * hold event was sent and until the release. */
+int input_hold_percent(void) {
+    for (int i = 0; i < BTN_CNT; ++i) {
+        if (buttons[i].held)
+            return 100;
+        if (!buttons[i].state || buttons[i].suppressed)
+            continue;
+        uint64_t held_us = time_us_64() - buttons[i].hold_start;
+        if (held_us > HOLD_START_MS * 1000) {
+            int percent = (int)((held_us - HOLD_START_MS * 1000) / ((HOLD_END_MS - HOLD_START_MS) * 10));
+            return percent < 99 ? percent : 99;
+        }
+    }
+    return -1;
+}
+
 #if WITH_GUI
 void input_update_display(lv_obj_t *line) {
     static lv_point_t line_points[2] = { {0, DISPLAY_HEIGHT-1}, {0, DISPLAY_HEIGHT-1} };

@@ -35,6 +35,7 @@ int input_get_pressed(void) { return key_head == key_tail ? 0 : key_queue[key_he
 int input_is_any_down(void) { return 0; }
 void input_flush(void) {}
 void input_flip(void) {}
+int input_hold_percent(void) { return sim.hold; }
 void input_update_display(lv_obj_t *line) { lv_obj_add_flag(line, LV_OBJ_FLAG_HIDDEN); }
 
 /* Settings */
@@ -64,6 +65,8 @@ bool settings_get_ps1_controllercombo(void) { return sim.ps1_combos; }
 void settings_set_ps1_controllercombo(bool v) { sim.ps1_combos = v; }
 bool settings_get_ps2_autoboot(void) { return sim.ps2_autoboot; }
 void settings_set_ps2_autoboot(bool v) { sim.ps2_autoboot = v; }
+bool settings_get_ps2_opengate(void) { return true; }
+void settings_set_ps2_opengate(bool v) { (void)v; }
 bool settings_get_ps2_game_id(void) { return sim.ps2_game_id; }
 void settings_set_ps2_game_id(bool v) { sim.ps2_game_id = v; }
 
@@ -100,6 +103,13 @@ void card_config_read_channel_name(const char *folder, const char *base, const c
 }
 void game_db_get_current_name(char *const name) { strcpy(name, sim.title ? sim.title : ""); }
 void game_db_get_game_name(const char *id, char *name) { (void)id; strcpy(name, sim.title ? sim.title : ""); }
+
+uint8_t card_config_get_max_channels(const char *folder, const char *base) { (void)folder; (void)base; return sim.channels; }
+
+/* OpenGate */
+void opengate_builtin_status(opengate_status_t *status) { *status = sim.boot; }
+void opengate_builtin_cancel(void) { sim.boot.view = OPENGATE_VIEW_NONE; }
+bool ps2_cardman_opengate_skip(void) { return false; }
 
 #include "splash_data.inc" /* generated from src/splash.c by render.sh */
 uint8_t splash_img[sizeof(default_splash)];

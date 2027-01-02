@@ -12,15 +12,15 @@ microSD card. No exploit has to be installed on a memory card.
 
 The built-in card appears on every power-on and reset, before the PS2 logo.
 
-The sd2psx screen shows the progress: `OpenGate ready`, `Loading 40%` with a
-bar, `Booted in 6.9 s`, or the reason of a failure, see
+The sd2psx screen shows the progress: `Waiting for the PS2`, `Loading 40%` with a
+bar, `Started in 6.9 s`, or the reason of a failure, see
 [OPENGATE.md, section 10](OPENGATE.md#10-boot-log).
 
 To start without OpenGate:
 - once: hold **both** sd2psx buttons while you turn on the console. Your normal
   card is in the slot from the start, so FMCB on it works. (One button starts the
   bootloader.)
-- when the sd2psx is already running on USB power and shows `OpenGate ready`,
+- when the sd2psx is already running on USB power and shows `Waiting for the PS2`,
   hold any button for half a second and then turn on the console.
 - always: menu, PS2 settings, **OpenGate: No**, or `OpenGate=OFF` in the `[PS2]`
   section of `.sd2psx/settings.ini`.

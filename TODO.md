@@ -5,6 +5,12 @@ it is ticked.
 
 Effort: **S** local change, **M** new module, **L** research, may not work out.
 
+## Look at sd2psXtd 2.0 first
+The upstream `develop` branch (2.0.0-rc3) already has parts of this list: PS1 disc images and a
+file protocol for PS1 software, MX4SIO mode, and fixes for PS2 MMCE reads and writes.
+
+- [ ] **M** Merge `develop`. It changes the card emulation and USB, so it needs the OpenGate tests and a real console. The GUI part is merged.
+
 ## Ground rules
 - **Written from scratch.** The MemCard PRO2 firmware is closed and this project is
   GPL-3.0. We only look at public descriptions of what a feature does, never at
@@ -38,13 +44,15 @@ A page in Chrome or Edge that talks to the card over WebSerial, instead of Wi-Fi
 - [ ] **M** Python command-line tool using the same protocol, for automated tests.
 
 ## Display and menu
+- [x] **M** New main screen: console, game ID, large title, one segment per channel. Based on the redesigned GUI of sd2psXtd 2.0.
+- [x] **S** Separate screen for the OpenGate boot: waiting, loading, started, or the reason of a failure and what to do.
 - [ ] **M** Icons and names of the saves on the current card. PS1 icons are 16×16; for PS2, show the title from `icon.sys` first.
 - [ ] **S** Number of saves and free space on the current card.
 - [ ] **M** Scrollable card list with names, instead of stepping one by one.
 - [ ] **S** Favourite and recent cards.
 - [ ] **S** Read/write indicator and "do not power off" until the data is on the SD card.
 - [ ] **S** Quick menu on a long press: mode, USB, OpenGate, display.
-- [ ] **S** "Release to switch card" hint while a button is held.
+- [x] **S** "Release" hint while a button is held: the card changes on release.
 - [ ] **S** Screensaver against OLED burn-in.
 - [ ] **M** Game image packs by game ID, prepared on a computer.
 - [ ] **M** Translated menus, if the fonts fit in flash.
@@ -59,7 +67,7 @@ A page in Chrome or Edge that talks to the card over WebSerial, instead of Wi-Fi
 ## microSD and diagnostics
 - [ ] **M** microSD test: read and write speed and real capacity, using free space only.
 - [ ] **S** Card report: file system, size, access time, fragmentation of the boot image.
-- [ ] **M** Faster MMCE writes: flush once per request instead of after every block. Needs tests on a console, including power loss.
+- [ ] **M** Faster MMCE writes. Flushing once per request instead of after every block was tried on a console and gave no gain (about 0.8 MB/s both ways), so the limit is elsewhere.
 - [ ] **L** USB drive instead of microSD. Needs USB host mode; powering the port is an open question.
 
 ## PS1
@@ -87,7 +95,7 @@ Wi-Fi, cloud backup, cover downloads by the card itself and Bluetooth controller
 is no radio. Backups and covers can go through a computer instead.
 
 ## Suggested order
-1. Measure free RAM and flash; test the MMCE write change.
+1. Measure free RAM and flash.
 2. `status`, file transfer and the command-line tool.
 3. WebUI: state, settings, backup, then the save manager.
 4. Save icons, free space and the microSD test on the display.

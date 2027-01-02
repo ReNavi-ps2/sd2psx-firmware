@@ -267,7 +267,12 @@ int card_finished(void) {
     sleep_ms(1000);
     return opengate_builtin_take_elf_done(300000u);
 }
-int card_status(char *text) { return opengate_builtin_status(text, 17); }
+int card_status(int *percent) {
+    opengate_status_t status;
+    opengate_builtin_status(&status);
+    *percent = status.percent;
+    return status.view;
+}
 int card_armed(void) { return ps2_mc_opengate_raw_reads(); }
 int card_open_files(void) {
     int n = 0;

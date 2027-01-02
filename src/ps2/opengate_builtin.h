@@ -70,9 +70,21 @@ bool opengate_builtin_started(void);
 void opengate_builtin_cancel(void);
 /* BB_MMCE.ELF has been read over MMCE up to this offset. */
 void opengate_builtin_elf_progress(uint64_t offset, uint32_t start_us);
-/* Boot state for the screen, at most 16 characters; empty when there is nothing
- * to show. Returns the percentage of BB_MMCE.ELF read, or -1. Core 0. */
-int opengate_builtin_status(char *text, unsigned max);
+/* Boot state for the screen. Core 0. */
+typedef enum {
+    OPENGATE_VIEW_NONE,     /* nothing to show */
+    OPENGATE_VIEW_WAIT,     /* the built-in card waits for the console */
+    OPENGATE_VIEW_LOADING,  /* BB_MMCE.ELF is being read: percent */
+    OPENGATE_VIEW_DONE,     /* the ELF was sent: tenths of a second since the first read */
+    OPENGATE_VIEW_FAILED,   /* detail is the reason, hint is what to do */
+} opengate_view_t;
+typedef struct {
+    opengate_view_t view;
+    int percent;
+    unsigned tenths;
+    const char *detail, *hint; /* at most 16 characters */
+} opengate_status_t;
+void opengate_builtin_status(opengate_status_t *status);
 void opengate_builtin_note_card_return(void);
 /* True once (then cleared) after the last BOOT.ELF page was requested and no
  * builtin-card read followed for quiet_us. Core 0. */

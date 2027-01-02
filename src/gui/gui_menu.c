@@ -17,7 +17,7 @@
 
 static lv_obj_t *scr_menu, *menu, *main_page;
 static lv_obj_t *lbl_ps1_autoboot, *lbl_ps1_game_id, *lbl_ps1_controllercombo,
-    *lbl_ps2_autoboot, *lbl_ps2_cardsize, *lbl_ps2_variant, *lbl_ps2_game_id,
+    *lbl_ps2_autoboot, *lbl_ps2_opengate, *lbl_ps2_cardsize, *lbl_ps2_variant, *lbl_ps2_game_id,
     *contrast_lbl, *lbl_mode, *lbl_scrn_flip, *lbl_usb_mode, *lbl_tap_action;
 
 /* Display timers ("Auto off", "Dim after"): delays in seconds, 0 = off. */
@@ -351,6 +351,13 @@ static void evt_ps2_autoboot(lv_event_t *event) {
     lv_event_stop_bubbling(event);
 }
 
+static void evt_ps2_opengate(lv_event_t *event) {
+    bool current = settings_get_ps2_opengate();
+    settings_set_ps2_opengate(!current);
+    lv_label_set_text(lbl_ps2_opengate, yes_no(!current));
+    lv_event_stop_bubbling(event);
+}
+
 static void evt_ps2_gameid(lv_event_t *event) {
     bool current = settings_get_ps2_game_id();
     settings_set_ps2_game_id(!current);
@@ -658,6 +665,9 @@ void gui_menu_create(lv_obj_t *screen) {
 
         lbl_ps2_autoboot = create_value_row(ps2_page, "Autoboot", yes_no(settings_get_ps2_autoboot()));
         lv_obj_add_event_cb(lv_obj_get_parent(lbl_ps2_autoboot), evt_ps2_autoboot, LV_EVENT_CLICKED, NULL);
+
+        lbl_ps2_opengate = create_value_row(ps2_page, "OpenGate", yes_no(settings_get_ps2_opengate()));
+        lv_obj_add_event_cb(lv_obj_get_parent(lbl_ps2_opengate), evt_ps2_opengate, LV_EVENT_CLICKED, NULL);
 
         lbl_ps2_game_id = create_value_row(ps2_page, "Game ID", yes_no(settings_get_ps2_game_id()));
         lv_obj_add_event_cb(lv_obj_get_parent(lbl_ps2_game_id), evt_ps2_gameid, LV_EVENT_CLICKED, NULL);

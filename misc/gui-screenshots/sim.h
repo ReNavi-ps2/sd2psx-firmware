@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "ps2/opengate_builtin.h"
+
 typedef struct {
     int mode;              /* MODE_PS1 / MODE_PS2 */
     bool mca;              /* USB Mode = PS3 */
@@ -14,6 +16,9 @@ typedef struct {
     const char *title;     /* channel / game name shown on the main screen */
     uint8_t cardsize_mb, contrast, display_timeout, dim_timeout;
     bool tap_switches_card, flipped, ps1_autoboot, ps1_game_id, ps1_combos, ps2_autoboot, ps2_game_id;
+    int channels;          /* channels of the card */
+    int hold;              /* input_hold_percent() */
+    opengate_status_t boot;
     int civ_result;        /* keystore_deploy() return value */
 } sim_state_t;
 

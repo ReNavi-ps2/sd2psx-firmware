@@ -18,12 +18,26 @@ The splash screen is shown while the device starts. With the default splash imag
 | **PS2 without CIV** | **PS1** |
 | <img src="images/gui/main-ps2-nociv.png" width="256" alt="Main screen in PS2 mode without civ.bin"> | <img src="images/gui/main-ps1.png" width="256" alt="Main screen in PS1 mode"> |
 
-The top line shows the state of the emulated card:
+The top line shows the console mode (`PS1` or `PS2`; `PRO`, `COH` or `SC2` for the Prototype, Arcade and Conquest variants), the card number, folder name or game ID, and the card size. The large line is the channel name or the game title, scrolling if it is too long. A card without a name shows its number there.
 
-- **Left:** a memory card icon followed by the card size. If no valid CIV is installed in PS2 mode, an exclamation mark card and `noCIV` are shown instead (see [Read CIV.bin](#ps2-settings)).
-- **Right:** the console mode (PS1 or PS2 logo). Prototype, Arcade and Conquest variants show `PRO`, `COH` or `SC2` instead of the PS2 logo. The `MCA` badge appears when the USB mode is **PS3**.
+Below it are the current channel and the number of channels, with one segment for each channel. The small text in the middle is `NO CIV` if no valid CIV is installed in PS2 mode (see [Read CIV.bin](#ps2-settings)), or `PS3 USB` when the USB mode is **PS3**. A small square next to it lights up while the console writes to the card.
 
-Below it, **Card** shows the card number, folder name or game ID, and **Chan** shows the channel. The next line shows the channel name or the game title, scrolling if it is too long. The bottom line shows what a short press does. By default, a short press on the left or right button selects the previous or next channel, and holding it selects the previous or next card. Pressing both buttons together opens the menu.
+The bottom line shows what a short press does. By default, a short press on the left or right button selects the previous or next channel, and holding it selects the previous or next card. Pressing both buttons together opens the menu.
+
+| Holding a button | The card changes on release |
+| --- | --- |
+| ![Hold](images/gui/main-hold.png) | ![Release](images/gui/main-release.png) |
+
+## ReNavi Boot
+While [OpenGate](../OPENGATE.md) has its boot card in the slot, this screen takes the place of the main screen.
+
+| Waiting for the console | Loading `BB_MMCE.ELF` |
+| --- | --- |
+| ![Waiting](images/gui/boot-wait.png) | ![Loading](images/gui/boot-loading.png) |
+| **Started** | **Not started** |
+| ![Started](images/gui/boot-done.png) | ![Not started](images/gui/boot-no-elf.png) |
+
+Hold a button on the **Waiting** screen to put the normal card in the slot. Short presses do nothing there and while loading. **Started** closes after 15 seconds, **Not started** a minute after the normal card comes back; any button closes them at once.
 
 ## Loading a Card
 

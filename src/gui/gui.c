@@ -29,6 +29,7 @@
 #include "ps1/ps1_cardman.h"
 #include "ps1/ps1_mc_data_interface.h"
 #include "ps2/ps2_cardman.h"
+#include "ps2/opengate_builtin.h"
 #include "splash.h"
 #include "settings.h"
 #include "gui_menu.h"
@@ -47,8 +48,12 @@ static uint64_t time_screen;
 static lv_obj_t *g_navbar, *g_progress_bar, *g_progress_text, *g_progress_pct, *g_write_indicator;
 
 static lv_obj_t *scr_card_switch, *scr_main, *scr_splash, *scr_menu;
-static lv_obj_t *main_status, *main_capacity;
-static lv_obj_t *main_left_hint, *main_right_hint;
+static lv_obj_t *main_status, *main_capacity, *main_note;
+static lv_obj_t *main_left_hint, *main_right_hint, *main_menu_hint, *main_hold;
+static lv_obj_t *main_channels;
+static int main_channel, main_channel_count;
+static lv_obj_t *scr_boot, *boot_title, *boot_percent, *boot_detail, *boot_bar, *boot_hint;
+static opengate_status_t boot_status;
 static lv_style_t style_inv, main_scroll_style;
 static lv_anim_t main_scroll_animation;
 static lv_obj_t *scr_main_idx_lbl, *scr_main_channel_lbl, *src_main_title_lbl;
@@ -111,143 +116,6 @@ static const lv_font_t number_font = {
     .get_glyph_dsc = number_metrics,
     .get_glyph_bitmap = number_bitmap,
     .line_height = 16,
-    .fallback = LV_FONT_DEFAULT,
-};
-
-/* Private-use characters for the OLED status icons. */
-#define ICON_PS1      "\xee\x80\x80"
-#define ICON_PS2      "\xee\x80\x81"
-#define ICON_MCA      "\xee\x80\x82"
-#define ICON_CARD_OK  "\xee\x80\x83"
-#define ICON_CARD_ERR "\xee\x80\x84"
-enum { MAIN_HEADER_HEIGHT = 14, STATUS_ICON_HEIGHT = 12 };
-
-/* 1bpp glyph bitmaps, packed row-major without row padding, left pixel in bit 7. */
-static const uint8_t icon_ps1[] = {
-    /* ......###....... */
-    /* ......#####..... */
-    /* ......###.##.... */
-    /* ......###.###... */
-    /* ......###.###... */
-    /* ......###.###... */
-    /* ......###.##.... */
-    /* ...##.###..###.. */
-    /* .###..###.##..## */
-    /* ##..#.###...###. */
-    /* ..###.###.###... */
-    /* .......##.#..... */
-    0x03, 0x80, 0x03, 0xe0, 0x03, 0xb0, 0x03, 0xb8, 0x03, 0xb8, 0x03, 0xb8,
-    0x03, 0xb0, 0x1b, 0x9c, 0x73, 0xb3, 0xcb, 0x8e, 0x3b, 0xb8, 0x01, 0xa0,
-};
-
-static const uint8_t icon_ps2[] = {
-    /* ########....#####.######## */
-    /* .......#....#............# */
-    /* .......#....#............# */
-    /* ########....#.....######## */
-    /* #...........#.....#....... */
-    /* #...........#.....#....... */
-    /* #.......#####.....######## */
-    0xff, 0x0f, 0xbf, 0xc0, 0x42, 0x00, 0x10, 0x10, 0x80, 0x07, 0xfc, 0x20,
-    0xff, 0x80, 0x08, 0x20, 0x20, 0x02, 0x08, 0x08, 0x0f, 0x83, 0xfc,
-};
-
-static const uint8_t icon_mca[] = {
-    /* ########............#...#..##..##. */
-    /* #########...........##.##.#...#..# */
-    /* #########...........#.#.#.#...#### */
-    /* #...#####.#.#.#.....#...#..##.#..# */
-    /* #.#.#####.######.##...#...#....#.. */
-    /* #...#####.######.###############.. */
-    /* #########.#.#.#................... */
-    /* #########......................... */
-    /* ########.......................... */
-    0xff, 0x00, 0x08, 0x99, 0xbf, 0xe0, 0x03, 0x68, 0x9f, 0xf8, 0x00, 0xaa,
-    0x3e, 0x3e, 0xa8, 0x22, 0x69, 0xaf, 0xbf, 0x62, 0x21, 0x23, 0xef, 0xdf,
-    0xff, 0xcf, 0xfa, 0xa0, 0x00, 0x03, 0xfe, 0x00, 0x00, 0x00, 0xff, 0x00,
-    0x00, 0x00, 0x00,
-};
-
-static const uint8_t icon_card_ok[] = {
-    /* ########## */
-    /* ####..#### */
-    /* ###....### */
-    /* ########## */
-    /* ########## */
-    /* #........# */
-    /* #.######.# */
-    /* #.######.# */
-    /* #.######.# */
-    /* #........# */
-    /* ########## */
-    /* .########. */
-    0xff, 0xfc, 0xfe, 0x1f, 0xff, 0xff, 0xe0, 0x1b, 0xf6, 0xfd, 0xbf, 0x60,
-    0x1f, 0xfd, 0xfe,
-};
-
-static const uint8_t icon_card_err[] = {
-    /* ########## */
-    /* ########## */
-    /* ####..#### */
-    /* ####..#### */
-    /* ####..#### */
-    /* ####..#### */
-    /* ####..#### */
-    /* ########## */
-    /* ####..#### */
-    /* ####..#### */
-    /* ########## */
-    /* .########. */
-    0xff, 0xff, 0xff, 0x3f, 0xcf, 0xf3, 0xfc, 0xff, 0x3f, 0xff, 0xf3, 0xfc,
-    0xff, 0xfd, 0xfe,
-};
-
-/* Indexed by code point - 0xe000; gap is the blank space after the icon. */
-static const struct {
-    const uint8_t *bitmap;
-    uint8_t width, height, gap;
-} status_icons[] = {
-    {icon_ps1, 16, 12, 1},
-    {icon_ps2, 26, 7, 1},
-    {icon_mca, 34, 9, 8},
-    {icon_card_ok, 10, 12, 3},
-    {icon_card_err, 10, 12, 3},
-};
-
-static const uint8_t *status_bitmap(const lv_font_t *font, uint32_t c) {
-    (void)font;
-    if (c < 0xe000 || c >= 0xe000 + sizeof(status_icons) / sizeof(status_icons[0]))
-        return NULL;
-    return status_icons[c - 0xe000].bitmap;
-}
-
-static bool status_metrics(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t c, uint32_t next) {
-    (void)next;
-    if (c == ' ') {
-        *dsc = (lv_font_glyph_dsc_t){.adv_w = 4};
-        return true;
-    }
-    if (!status_bitmap(font, c))
-        return false;
-    const uint8_t width = status_icons[c - 0xe000].width;
-    const uint8_t height = status_icons[c - 0xe000].height;
-    /* Center vertically in the icon line, matching the unscii text rows. */
-    const int top = (STATUS_ICON_HEIGHT - height) / 2;
-    *dsc = (lv_font_glyph_dsc_t){
-        .adv_w = width + status_icons[c - 0xe000].gap,
-        .box_w = width,
-        .box_h = height,
-        .ofs_y = (int8_t)(font->line_height - font->base_line - top - height),
-        .bpp = 1,
-    };
-    return true;
-}
-
-static const lv_font_t status_font = {
-    .get_glyph_dsc = status_metrics,
-    .get_glyph_bitmap = status_bitmap,
-    .line_height = STATUS_ICON_HEIGHT,
-    .base_line = 2,
     .fallback = LV_FONT_DEFAULT,
 };
 
@@ -328,6 +196,39 @@ static const lv_font_t tiny_font = {
     .line_height = 5,
 };
 
+/* The normal font at double height, for titles. */
+static const uint8_t *tall_bitmap(const lv_font_t *font, uint32_t c) {
+    (void)font;
+    static uint8_t tall[16]; /* LVGL draws a glyph before it asks for the next one */
+    lv_font_glyph_dsc_t dsc;
+    const uint8_t *src = lv_font_unscii_8.get_glyph_bitmap(LV_FONT_DEFAULT, c);
+    if (!src || !lv_font_unscii_8.get_glyph_dsc(LV_FONT_DEFAULT, &dsc, c, 0) || dsc.box_w * dsc.box_h > 64)
+        return NULL;
+    memset(tall, 0, sizeof(tall));
+    for (int y = 0, out = 0; y < dsc.box_h * 2; ++y)
+        for (int x = 0; x < dsc.box_w; ++x, ++out) {
+            int in = y / 2 * dsc.box_w + x;
+            if (src[in / 8] & (0x80 >> (in % 8)))
+                tall[out / 8] |= 0x80 >> (out % 8);
+        }
+    return tall;
+}
+
+static bool tall_metrics(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t c, uint32_t next) {
+    (void)font;
+    if (!lv_font_unscii_8.get_glyph_dsc(LV_FONT_DEFAULT, dsc, c, next))
+        return false;
+    dsc->box_h *= 2;
+    dsc->ofs_y *= 2;
+    return true;
+}
+
+static const lv_font_t tall_font = {
+    .get_glyph_dsc = tall_metrics,
+    .get_glyph_bitmap = tall_bitmap,
+    .line_height = 17,
+};
+
 
 static void ui_goto_screen(lv_obj_t *scr) {
     if (lv_scr_act() != scr) {
@@ -376,12 +277,91 @@ static lv_obj_t *ui_panel(lv_obj_t *parent, int x, int y, int width, int height)
     return panel;
 }
 
-static lv_obj_t *ui_panel_label(lv_obj_t *panel, int y, const char *text) {
-    lv_obj_t *label = ui_label_create(panel, text);
-    lv_obj_set_width(label, LV_PCT(100));
-    lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(label, LV_ALIGN_TOP_MID, 0, y);
-    return label;
+static lv_obj_t *ui_rule(lv_obj_t *parent, int y) {
+    lv_obj_t *rule = lv_obj_create(parent);
+    lv_obj_remove_style_all(rule);
+    lv_obj_set_pos(rule, 0, y);
+    lv_obj_set_size(rule, DISPLAY_WIDTH, 1);
+    lv_obj_set_style_bg_color(rule, COLOR_FG, 0);
+    lv_obj_set_style_bg_opa(rule, LV_OPA_COVER, 0);
+    return rule;
+}
+
+/* The console in an inverted box in the top left corner. */
+static lv_obj_t *ui_badge(lv_obj_t *parent, const char *text) {
+    lv_obj_t *badge = ui_label_create_at(parent, 0, 0, text);
+    lv_obj_add_style(badge, &style_inv, 0);
+    lv_obj_set_size(badge, 27, 11);
+    lv_obj_set_style_pad_top(badge, 2, 0);
+    lv_obj_set_style_pad_left(badge, 2, 0);
+    return badge;
+}
+
+/* An object drawn by a callback instead of one child per segment: the LVGL heap is small. */
+static lv_obj_t *ui_drawn(lv_obj_t *parent, int x, int y, int width, int height, lv_event_cb_t draw) {
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(obj);
+    lv_obj_clear_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_pos(obj, x, y);
+    lv_obj_set_size(obj, width, height);
+    lv_obj_add_event_cb(obj, draw, LV_EVENT_DRAW_MAIN, NULL);
+    return obj;
+}
+
+static void draw_box(lv_event_t *event, int x, int y, int width, int height, bool filled) {
+    lv_area_t area;
+    lv_obj_get_coords(lv_event_get_target(event), &area);
+    area.x1 += x;
+    area.y1 += y;
+    area.x2 = area.x1 + width - 1;
+    area.y2 = area.y1 + height - 1;
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = dsc.border_color = COLOR_FG;
+    dsc.bg_opa = filled ? LV_OPA_COVER : LV_OPA_TRANSP;
+    dsc.border_width = filled ? 0 : 1;
+    lv_draw_rect(lv_event_get_draw_ctx(event), &dsc, &area);
+}
+
+/* One segment per channel, the current one thick. With many channels, a position on a line. */
+static void draw_channels(lv_event_t *event) {
+    int count = main_channel_count, index = LV_CLAMP(1, main_channel, count) - 1;
+    if (count <= 1)
+        return;
+    if (count > 16) {
+        draw_box(event, 0, 1, DISPLAY_WIDTH, 1, true);
+        draw_box(event, (DISPLAY_WIDTH - 8) * index / (count - 1), 0, 8, 3, true);
+        return;
+    }
+    for (int i = 0; i < count; ++i) {
+        int x = DISPLAY_WIDTH * i / count, width = DISPLAY_WIDTH * (i + 1) / count - x - 2;
+        draw_box(event, x, i == index ? 0 : 1, width, i == index ? 3 : 1, true);
+    }
+}
+
+static int hold_percent = -1;
+
+static void draw_hold(lv_event_t *event) {
+    const int width = lv_obj_get_width(lv_event_get_target(event));
+    draw_box(event, 0, 6, width, 4, false);
+    draw_box(event, 0, 6, width * hold_percent / 100, 4, true);
+}
+
+/* Replaces "Menu" while a button is held. The card changes when the button is released. */
+static void update_hold(void) {
+    int percent = wait_button_release ? -1 : input_hold_percent();
+    if (percent == hold_percent)
+        return;
+    hold_percent = percent;
+    if (percent < 0) {
+        lv_obj_add_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(main_menu_hint, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_label_set_text_static(lv_obj_get_child(main_hold, 0), percent == 100 ? "RELEASE" : "HOLD");
+    lv_obj_add_flag(main_menu_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_invalidate(main_hold);
 }
 
 static void update_bar(void) {
@@ -534,33 +514,48 @@ static void update_main_status(void) {
         return;
 
     int mode = settings_get_mode(true);
-    const char *console = ICON_PS1;
+    const char *console = "PS1";
     if (mode == MODE_PS2) {
         switch (settings_get_ps2_variant()) {
             case PS2_VARIANT_PROTO: console = "PRO"; break;
             case PS2_VARIANT_COH: console = "COH"; break;
             case PS2_VARIANT_SC2: console = "SC2"; break;
-            default: console = ICON_PS2; break;
+            default: console = "PS2"; break;
         }
     }
-    /* Right side: optional MCA badge followed by the console logo. */
-    if (settings_get_mca_enabled())
-        lv_label_set_text_fmt(main_status, ICON_MCA "%s", console);
-    else
-        lv_label_set_text_static(main_status, console);
+    lv_label_set_text_static(main_status, console);
 
-    /* Left side: card state icon followed by the capacity or the error. */
     uint32_t size = mode == MODE_PS2 ? ps2_cardman_get_card_size() : 128u * 1024;
-    if (mode == MODE_PS2 && !ps2_magicgate)
-        lv_label_set_text_static(main_capacity, ICON_CARD_ERR "noCIV");
-    else if (size >= PS2_CARD_SIZE_1G)
-        lv_label_set_text_fmt(main_capacity, ICON_CARD_OK "%uGB", (unsigned)(size >> 30));
+    if (size >= PS2_CARD_SIZE_1G)
+        lv_label_set_text_fmt(main_capacity, "%uGB", (unsigned)(size >> 30));
     else if (size >= PS2_CARD_SIZE_1M)
-        lv_label_set_text_fmt(main_capacity, ICON_CARD_OK "%uMB", (unsigned)(size >> 20));
+        lv_label_set_text_fmt(main_capacity, "%uMB", (unsigned)(size >> 20));
     else if (size)
-        lv_label_set_text_fmt(main_capacity, ICON_CARD_OK "%uKB", (unsigned)(size >> 10));
+        lv_label_set_text_fmt(main_capacity, "%uKB", (unsigned)(size >> 10));
     else
-        lv_label_set_text_static(main_capacity, ICON_CARD_ERR "--");
+        lv_label_set_text_static(main_capacity, "--");
+
+    lv_label_set_text_static(main_note, mode == MODE_PS2 && !ps2_magicgate ? "NO CIV" :
+                                        settings_get_mca_enabled() ? "PS3 USB" : "");
+}
+
+/* The title is the channel or game name; a card without one is its own title. */
+static void update_main_card(int idx, int channel, bool boot, bool numbered, const char *folder, const char *name) {
+    const char *card_folder = folder;
+    char card[16];
+    if (boot)
+        folder = "Boot card";
+    else if (numbered) {
+        snprintf(card, sizeof(card), "Card %d", idx);
+        folder = card;
+    }
+    lv_label_set_text(scr_main_idx_lbl, name[0] ? folder : "");
+    lv_label_set_text(src_main_title_lbl, name[0] ? name : folder);
+
+    main_channel = channel;
+    main_channel_count = card_config_get_max_channels(card_folder, boot ? "BootCard" : card_folder);
+    lv_label_set_text_fmt(scr_main_channel_lbl, "%02d/%02d", main_channel, main_channel_count);
+    lv_obj_invalidate(main_channels);
 }
 
 void gui_menu_select_mode(uint8_t mode) {
@@ -600,49 +595,142 @@ void gui_mca_mode_changed(void) {
 static void create_main_screen(void) {
     scr_main = ui_scr_create();
     lv_obj_add_event_cb(scr_main, evt_scr_main, LV_EVENT_ALL, NULL);
-    const int status_y = (MAIN_HEADER_HEIGHT - STATUS_ICON_HEIGHT) / 2;
-    main_capacity = ui_label_create_at(scr_main, 3, status_y, "");
-    main_status = ui_label_create(scr_main, "");
-    lv_obj_set_style_text_font(main_status, &status_font, 0);
-    lv_obj_set_style_text_font(main_capacity, &status_font, 0);
-    lv_obj_align(main_status, LV_ALIGN_TOP_RIGHT, -2, status_y);
-    update_main_status();
-
-    /* Leave four blank rows above, between, and below the seven-pixel text. */
-    const int panel_height = 28, heading_y = 3, value_y = 14;
-    lv_obj_t *card = ui_panel(scr_main, 1, MAIN_HEADER_HEIGHT, 85, panel_height);
-    lv_obj_t *channel = ui_panel(scr_main, 88, MAIN_HEADER_HEIGHT, 39, panel_height);
-    ui_panel_label(card, heading_y, "Card");
-    ui_panel_label(channel, heading_y, "Chan");
 
     lv_anim_init(&main_scroll_animation);
     lv_anim_set_delay(&main_scroll_animation, 1000);
     lv_style_init(&main_scroll_style);
     lv_style_set_anim(&main_scroll_style, &main_scroll_animation);
 
-    scr_main_idx_lbl = ui_panel_label(card, value_y, "");
+    /* Header: console, card or game ID, capacity. */
+    main_status = ui_badge(scr_main, "");
+    scr_main_idx_lbl = ui_label_create_at(scr_main, 29, 2, "");
     lv_label_set_long_mode(scr_main_idx_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_obj_set_width(scr_main_idx_lbl, 80);
     lv_obj_add_style(scr_main_idx_lbl, &main_scroll_style, 0);
+    main_capacity = ui_label_create(scr_main, "");
+    lv_obj_set_style_text_font(main_capacity, &tiny_font, 0);
+    lv_obj_align(main_capacity, LV_ALIGN_TOP_RIGHT, 1, 3);
+    ui_rule(scr_main, 11);
 
-    scr_main_channel_lbl = ui_panel_label(channel, value_y, "");
-
-    src_main_title_lbl = ui_label_create_at(scr_main, 2, 44, "");
+    src_main_title_lbl = ui_label_create_at(scr_main, 0, 14, "");
+    lv_obj_set_style_text_font(src_main_title_lbl, &tall_font, 0);
     lv_label_set_long_mode(src_main_title_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    lv_obj_set_width(src_main_title_lbl, DISPLAY_WIDTH - 4);
+    lv_obj_set_width(src_main_title_lbl, DISPLAY_WIDTH);
     lv_obj_add_style(src_main_title_lbl, &main_scroll_style, 0);
 
-    main_left_hint = ui_label_create_at(scr_main, 2, 54, "< Ch");
-    ui_label_create_at(scr_main, 48, 54, "Menu");
+    lv_obj_t *channel = ui_label_create_at(scr_main, 0, 35, "CHANNEL");
+    lv_obj_set_style_text_font(channel, &tiny_font, 0);
+    main_note = ui_label_create_at(scr_main, 36, 35, "");
+    lv_obj_set_style_text_font(main_note, &tiny_font, 0);
+    scr_main_channel_lbl = ui_label_create(scr_main, "");
+    lv_obj_align(scr_main_channel_lbl, LV_ALIGN_TOP_RIGHT, 0, 33);
+    main_channels = ui_drawn(scr_main, 0, 43, DISPLAY_WIDTH, 3, draw_channels);
+    update_main_status();
+
+    ui_rule(scr_main, 49);
+    main_left_hint = ui_label_create_at(scr_main, 0, 54, "< Ch");
+    main_menu_hint = ui_label_create_at(scr_main, 48, 54, "Menu");
     main_right_hint = ui_label_create(scr_main, "Ch >");
-    lv_obj_align(main_right_hint, LV_ALIGN_TOP_RIGHT, -2, 54);
+    lv_obj_align(main_right_hint, LV_ALIGN_TOP_RIGHT, 0, 54);
+
+    main_hold = ui_drawn(scr_main, 46, 53, 36, 10, draw_hold);
+    lv_obj_t *hold = ui_label_create(main_hold, "");
+    lv_obj_set_style_text_font(hold, &tiny_font, 0);
+    lv_obj_align(hold, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_add_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
 
     g_write_indicator = lv_obj_create(scr_main);
     lv_obj_remove_style_all(g_write_indicator);
-    lv_obj_set_pos(g_write_indicator, 79, 18);
-    lv_obj_set_size(g_write_indicator, 4, 4);
+    lv_obj_set_pos(g_write_indicator, 76, 35);
+    lv_obj_set_size(g_write_indicator, 5, 5);
     lv_obj_set_style_bg_color(g_write_indicator, COLOR_FG, 0);
     lv_obj_set_style_bg_opa(g_write_indicator, LV_OPA_COVER, 0);
     lv_obj_add_flag(g_write_indicator, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* A hold puts the normal card in the slot while the console has not read anything yet.
+ * Short presses do nothing then: they would change the card in the middle of the boot. */
+static void evt_scr_boot(lv_event_t *event) {
+    if (event->code != LV_EVENT_KEY)
+        return;
+    uint32_t key = lv_indev_get_key(lv_indev_get_act());
+    if (key == INPUT_KEY_MENU) {
+        evt_scr_main(event);
+        return;
+    }
+    bool ended = boot_status.view == OPENGATE_VIEW_DONE || boot_status.view == OPENGATE_VIEW_FAILED;
+    if (ended || key == INPUT_KEY_BACK || key == INPUT_KEY_ENTER) {
+        if (!ps2_cardman_opengate_skip() && ended)
+            opengate_builtin_cancel();
+    }
+    time_screen = time_us_64();
+}
+
+static void draw_boot_bar(lv_event_t *event) {
+    draw_box(event, 0, 0, DISPLAY_WIDTH, 9, false);
+    draw_box(event, 2, 2, (DISPLAY_WIDTH - 4) * boot_status.percent / 100, 5, true);
+}
+
+static void create_boot_screen(void) {
+    scr_boot = ui_scr_create();
+    lv_obj_add_event_cb(scr_boot, evt_scr_boot, LV_EVENT_ALL, NULL);
+    ui_badge(scr_boot, "PS2");
+    ui_label_create_at(scr_boot, 32, 2, "ReNavi");
+    ui_rule(scr_boot, 11);
+    boot_title = ui_label_create_at(scr_boot, 0, 15, "");
+    lv_obj_set_style_text_font(boot_title, &tall_font, 0);
+    boot_percent = ui_label_create(scr_boot, "");
+    lv_obj_set_style_text_font(boot_percent, &tall_font, 0);
+    lv_obj_align(boot_percent, LV_ALIGN_TOP_RIGHT, 0, 15);
+    boot_detail = ui_label_create_at(scr_boot, 0, 37, "");
+    boot_bar = ui_drawn(scr_boot, 0, 36, DISPLAY_WIDTH, 9, draw_boot_bar);
+    ui_rule(scr_boot, 49);
+    boot_hint = ui_label_create_at(scr_boot, 0, 54, "");
+}
+
+/* Redraws only on a change: drawing takes time on the core that reads the SD card. */
+static void update_boot_screen(void) {
+    static opengate_view_t shown;
+    opengate_status_t status;
+    opengate_builtin_status(&status);
+    if (status.view == shown && status.percent == boot_status.percent && status.detail == boot_status.detail)
+        return;
+    boot_status = status;
+    shown = status.view;
+    if (shown == OPENGATE_VIEW_NONE)
+        return;
+
+    static const char *const titles[] = {
+        [OPENGATE_VIEW_WAIT] = "Waiting",
+        [OPENGATE_VIEW_LOADING] = "Loading",
+        [OPENGATE_VIEW_DONE] = "Started",
+        [OPENGATE_VIEW_FAILED] = "Not started",
+    };
+    bool loading = shown == OPENGATE_VIEW_LOADING;
+    lv_label_set_text_static(boot_title, titles[shown]);
+    lv_label_set_text(boot_hint, shown == OPENGATE_VIEW_WAIT ? "Hold:normal card" : status.hint);
+    if (shown == OPENGATE_VIEW_DONE)
+        lv_label_set_text_fmt(boot_detail, "in %u.%u s", status.tenths / 10, status.tenths % 10);
+    else
+        lv_label_set_text(boot_detail, shown == OPENGATE_VIEW_WAIT ? "for the PS2" : status.detail);
+    if (loading) {
+        lv_label_set_text_fmt(boot_percent, "%d%%", status.percent);
+        lv_obj_clear_flag(boot_bar, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_invalidate(boot_bar);
+    } else {
+        lv_label_set_text_static(boot_percent, "");
+        lv_obj_add_flag(boot_bar, LV_OBJ_FLAG_HIDDEN);
+    }
+    oled_update_last_action_time();
+}
+
+/* The boot screen takes the place of the main screen while there is something to show. */
+static lv_obj_t *main_or_boot_screen(void) {
+    if (settings_get_mode(true) == MODE_PS2)
+        update_boot_screen();
+    else
+        boot_status.view = OPENGATE_VIEW_NONE;
+    return boot_status.view == OPENGATE_VIEW_NONE ? scr_main : scr_boot;
 }
 
 static void create_cardswitch_screen(void) {
@@ -761,6 +849,7 @@ static void create_ui(void) {
 
     create_nav();
     create_main_screen();
+    create_boot_screen();
     scr_menu = ui_scr_create();
     lv_obj_add_event_cb(scr_menu, evt_scr_menu, LV_EVENT_ALL, NULL);
     gui_menu_create(scr_menu);
@@ -802,6 +891,8 @@ void gui_init(void) {
         have_oled = oled_init();
         if (settings_get_display_flipped())
             input_flip();
+        /* Buttons held at start-up skip OpenGate, they do not open the menu. */
+        wait_button_release = input_is_any_down();
 
         lv_init();
 
@@ -855,6 +946,9 @@ void gui_request_refresh(void) {
 
 void gui_do_ps1_card_switch(void) {
     log(LOG_INFO, "switching the card now!\n");
+    /* OpenGate: the labels are compared with the values from the last time this mode was
+     * shown, so coming back to the same PS1 card would leave the PS2 card name. */
+    refresh_gui = true;
 
     if (ui_state != UI_STATE_SPLASH) {
         ui_state = UI_STATE_MAIN;
@@ -866,6 +960,7 @@ void gui_do_ps1_card_switch(void) {
 void gui_do_ps2_card_switch(void) {
     current_progress = 0;
     displayed_progress = -1;
+    refresh_gui = true; /* OpenGate: see gui_do_ps1_card_switch() */
 
     oled_update_last_action_time();
 
@@ -885,7 +980,10 @@ void gui_task(void) {
     }
     if (ui_state != UI_STATE_SPLASH)
         remove_splash_version();
-    if (!wait_button_release)
+    update_hold();
+    if (lv_scr_act() == scr_main)
+        lv_obj_add_flag(g_navbar, LV_OBJ_FLAG_HIDDEN);
+    else if (!wait_button_release)
         input_update_display(g_navbar);
     update_activity();
 
@@ -902,7 +1000,7 @@ void gui_task(void) {
                 ui_state = UI_STATE_MAIN;
                 __attribute__((fallthrough));
             case UI_STATE_MAIN:
-                ui_goto_screen(scr_main);
+                ui_goto_screen(main_or_boot_screen());
                 break;
             case UI_STATE_SWITCHING:
                 ui_goto_screen(scr_card_switch);
@@ -923,7 +1021,6 @@ void gui_task(void) {
             static int displayed_card_idx = -1;
             static int displayed_card_channel = -1;
             static ps1_cardman_state_t cardman_state = PS1_CM_STATE_NORMAL;
-            static char card_idx_s[8];
             static char card_channel_s[8];
 
 
@@ -936,19 +1033,7 @@ void gui_task(void) {
                 cardman_state = ps1_cardman_get_state();
                 memset(card_name, 0, sizeof(card_name));
 
-                switch (cardman_state) {
-                    case PS1_CM_STATE_BOOT: lv_label_set_text(scr_main_idx_lbl, "BOOT"); break;
-                    case PS1_CM_STATE_NAMED:
-                    case PS1_CM_STATE_GAMEID: lv_label_set_text(scr_main_idx_lbl, folder_name); break;
-                    case PS1_CM_STATE_NORMAL:
-                    default:
-                        snprintf(card_idx_s, sizeof(card_idx_s), "%d", displayed_card_idx);
-                        lv_label_set_text(scr_main_idx_lbl, card_idx_s);
-                        break;
-                }
-
                 snprintf(card_channel_s, sizeof(card_channel_s), "%d", displayed_card_channel);
-                lv_label_set_text(scr_main_channel_lbl, card_channel_s);
 
                 card_config_read_channel_name(folder_name,
                                                 cardman_state == PS1_CM_STATE_BOOT ? "BootCard" : folder_name,
@@ -962,7 +1047,8 @@ void gui_task(void) {
                     game_db_get_game_name(folder_name, card_name);
                 }
 
-                lv_label_set_text(src_main_title_lbl, card_name);
+                update_main_card(displayed_card_idx, displayed_card_channel, cardman_state == PS1_CM_STATE_BOOT,
+                                 cardman_state == PS1_CM_STATE_NORMAL, folder_name, card_name);
                 splash_update_current(folder_name, cardman_state == PS1_CM_STATE_BOOT ? "BootCard" : folder_name, ps1_cardman_get_channel());
                 // Make sure to go back to main screen here in case we were on the splash screen due to a game image being shown, otherwise the screen won't update until the next timeout
                 time_screen = time_us_64();
@@ -973,7 +1059,6 @@ void gui_task(void) {
             static int displayed_card_idx = -1;
             static int displayed_card_channel = -1;
             static ps2_cardman_state_t cardman_state = PS2_CM_STATE_NORMAL;
-            static char card_idx_s[8];
             static char card_channel_s[8];
 
 
@@ -986,19 +1071,7 @@ void gui_task(void) {
                 update_main_status();
                 memset(card_name, 0, sizeof(card_name));
 
-                switch (cardman_state) {
-                    case PS2_CM_STATE_BOOT: lv_label_set_text(scr_main_idx_lbl, "BOOT"); break;
-                    case PS2_CM_STATE_NAMED:
-                    case PS2_CM_STATE_GAMEID: lv_label_set_text(scr_main_idx_lbl, folder_name); break;
-                    case PS2_CM_STATE_NORMAL:
-                    default:
-                        snprintf(card_idx_s, sizeof(card_idx_s), "%d", displayed_card_idx);
-                        lv_label_set_text(scr_main_idx_lbl, card_idx_s);
-                        break;
-                }
-
                 snprintf(card_channel_s, sizeof(card_channel_s), "%d", displayed_card_channel);
-                lv_label_set_text(scr_main_channel_lbl, card_channel_s);
 
                 card_config_read_channel_name(folder_name,
                                                 cardman_state == PS2_CM_STATE_BOOT ? "BootCard" : folder_name,
@@ -1012,7 +1085,8 @@ void gui_task(void) {
                     game_db_get_game_name(folder_name, card_name);
                 }
 
-                lv_label_set_text(src_main_title_lbl, card_name);
+                update_main_card(displayed_card_idx, displayed_card_channel, cardman_state == PS2_CM_STATE_BOOT,
+                                 cardman_state == PS2_CM_STATE_NORMAL, folder_name, card_name);
                 splash_update_current(folder_name, cardman_state == PS2_CM_STATE_BOOT ? "BootCard" : folder_name, ps2_cardman_get_channel());
 
                 refresh_gui = false;
@@ -1021,6 +1095,7 @@ void gui_task(void) {
     }
     if (splash_game_image_available
         && (ui_state == UI_STATE_MAIN)
+        && boot_status.view == OPENGATE_VIEW_NONE
         && (time_us_64() - time_screen > GUI_SCREEN_IMAGE_TIMEOUT_US)) {
             ui_state = UI_STATE_GAME_IMG;
     }

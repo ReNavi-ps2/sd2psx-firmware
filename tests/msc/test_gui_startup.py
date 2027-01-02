@@ -10,7 +10,7 @@ from collections import deque
 from elftools.elf.elffile import ELFFile
 from unicorn import Uc,UC_ARCH_ARM,UC_MODE_THUMB,UC_MODE_MCLASS,UC_HOOK_CODE
 from unicorn.arm_const import *
-f=ELFFile(open(sys.argv[1],'rb')); syms={s.name:s['st_value']&~1 for s in f.get_section_by_name('.symtab').iter_symbols() if s['st_value']}
+f=ELFFile(open(sys.argv[1],'rb')); syms={s.name:s['st_value']&~(s['st_info']['type']=='STT_FUNC') for s in f.get_section_by_name('.symtab').iter_symbols() if s['st_value']}
 u=Uc(UC_ARCH_ARM,UC_MODE_THUMB|UC_MODE_MCLASS)
 u.mem_map(0x10000000,0x1000000);u.mem_map(0x20000000,0x50000);u.mem_map(0x30000000,0x1000)
 for s in f.iter_segments():
@@ -51,9 +51,10 @@ def write_pixels():
         frame[offset:offset + width] = bytes(bool(p) for p in pixels[row * width:(row + 1) * width])
     ret()
 put(['oled_write_pixels'], write_pixels)
+now_us = 1
 def time_return():
  u.reg_write(UC_ARM_REG_R1, 0)
- ret(1)
+ ret(now_us)
 put(['time_us_64','get_absolute_time'],time_return)
 for n in syms:
  if n.startswith('settings_get_'):put([n],lambda:ret(0))
@@ -69,6 +70,12 @@ def divmod_hook():
  a,b=reg(0),reg(1)
  u.reg_write(UC_ARM_REG_R1,a%b);ret(a//b)
 put(['__wrap___aeabi_uidivmod','__aeabi_uidivmod'],divmod_hook)
+def long_divmod_hook():
+ a,b=reg(0)|reg(1)<<32,reg(2)|reg(3)<<32
+ q,rest=divmod(a,b)
+ u.reg_write(UC_ARM_REG_R2,rest&0xffffffff);u.reg_write(UC_ARM_REG_R3,rest>>32)
+ u.reg_write(UC_ARM_REG_R1,q>>32);ret(q)
+put(['__wrap___aeabi_uldivmod','__aeabi_uldivmod'],long_divmod_hook)
 def log():
     fmt = struct.unpack('<I', u.mem_read(u.reg_read(UC_ARM_REG_SP), 4))[0]
     print('LVGL:', cstr(reg(3)), cstr(fmt), flush=True)
@@ -120,36 +127,32 @@ call('lv_timer_handler')
 heap('Splash rendered')
 # Select through real LVGL event handlers, including reselecting PS3 MCA.
 menu_screen = struct.unpack('<I', u.mem_read(syms['scr_menu'], 4))[0]
-labels = {}
-def collect_labels(obj):
+def object_ptr(name):
+    return struct.unpack('<I', u.mem_read(syms[name], 4))[0]
+def label_rows(obj):
     if call('lv_obj_check_type', obj, syms['lv_label_class']):
-        text = cstr(call('lv_label_get_text', obj))
-        labels.setdefault(text, []).append(call('lv_obj_get_parent', obj))
-    count = call('lv_obj_get_child_cnt', obj)
-    for index in range(count):
-        collect_labels(call('lv_obj_get_child', obj, index))
-collect_labels(menu_screen)
-usb_row = next(row for row in labels['USB Mode'] if call('lv_obj_get_child_cnt', row) == 2)
-uart_row = next(row for row in labels['Serial'] if call('lv_obj_get_child_cnt', row) == 1)
-mca_row = labels['PS3 MCA'][0]
-mass_row = labels['Mass'][0]
-call('lv_disp_load_scr', menu_screen)
-for row, enabled in [(uart_row, False), (mca_row, True), (mca_row, True), (uart_row, False), (mca_row, True)]:
+        yield cstr(call('lv_label_get_text', obj)).lstrip('> '), call('lv_obj_get_parent', obj)
+    for index in range(call('lv_obj_get_child_cnt', obj)):
+        yield from label_rows(call('lv_obj_get_child', obj, index))
+usb_row = call('lv_obj_get_parent', object_ptr('lbl_usb_mode'))
+def choose_usb(name):
     call('lv_event_send', usb_row, 7, 0)  # LV_EVENT_CLICKED
-    call('lv_event_send', row, 7, 0)
+    call('lv_event_send', dict(label_rows(object_ptr('option_page')))[name], 7, 0)
+call('lv_disp_load_scr', menu_screen)
+for name, enabled in [('Normal', False), ('PS3', True), ('PS3', True), ('Normal', False), ('PS3', True)]:
+    choose_usb(name)
     assert bool(call('settings_get_mca_enabled')) == enabled
     assert call('settings_get_usb_mode', 1) == enabled
-call('lv_event_send', usb_row, 7, 0)
-call('lv_event_send', mass_row, 7, 0)
+    call('gui_menu_collect')
+choose_usb('Mass')
 assert call('settings_get_usb_mode', 1) == 2
 assert call('settings_get_usb_mode', 0) == 1
 assert call('settings_get_mca_enabled')
 heap('USB icon rendered')
 assert call('lv_disp_get_scr_act', 0) == screen
 assert call('lv_img_get_src', widget) == source
-assert bytes(u.mem_read(syms['splash_img'], 1032)) != pixels
-usb_pixels = bytes(u.mem_read(syms['usb_splash_img'], 1032))
-assert bytes(u.mem_read(syms['splash_img'], 1032)) == usb_pixels
+usb_pixels = bytes(u.mem_read(syms['splash_img'], 1032))
+assert usb_pixels != pixels
 assert frame == bytes((p >> bit) & 1 for p in usb_pixels[8:] for bit in range(7, -1, -1))
 call('settings_set_usb_mode', call('settings_get_usb_mode', 0))
 call('gui_usb_storage', 0)
@@ -172,3 +175,36 @@ call('splash_update_current', 0, 0, 1)
 assert call('lv_img_get_src', widget) == source
 assert bytes(u.mem_read(syms['splash_img'], 1032)) == pixels
 print('GUI startup, USB menu selection, shared screen and image restoration passed')
+
+# The main and OpenGate boot screens, drawn by the real gui_task().
+TEXT, NAME = 0x20044100, b'A Long Game Title That Scrolls\0'
+boot = (0, 0, 0, b'', b'')
+def boot_status():
+    view, percent, tenths, detail, hint = boot
+    u.mem_write(TEXT, detail.ljust(32, b'\0') + hint.ljust(32, b'\0'))
+    u.mem_write(reg(0), struct.pack('<B3xiIII', view, percent, tenths, TEXT, TEXT + 32))
+    ret()
+put(['opengate_builtin_status'], boot_status)
+put(['settings_get_mode'], lambda: ret(1))  # MODE_PS2
+put(['card_config_get_max_channels'], lambda: ret(8))
+put(['card_config_read_channel_name'],
+    lambda: (u.mem_write(reg(3), NAME), ret()))
+put(['splash_update_current', 'ssd1306_contrast', 'oled_task'], lambda: ret())
+def show(label, *state):
+    global now_us, boot
+    boot = state or (0, 0, 0, b'', b'')
+    for _ in range(4):
+        now_us += 50_000
+        call('gui_task')
+    heap(label)
+    return bytes(frame)
+now_us = 4_000_000
+u.mem_write(syms['splash_game_image_available'], b'\0')
+call('gui_request_refresh')
+frames = [show('Main screen'), show('Boot: waiting', 1, 0, 0, b'', b''), show('Boot: loading', 2, 40, 0, b'', b''),
+          show('Boot: started', 3, 0, 19, b'', b''), show('Boot: failed', 4, 0, 0, b'Copy BB_MMCE.ELF', b'to PSBBN/ on SD')]
+assert all(any(f) for f in frames) and len(set(frames)) == 5
+assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_boot')
+show('Main screen again')
+assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_main')
+print('Main and OpenGate boot screens passed')

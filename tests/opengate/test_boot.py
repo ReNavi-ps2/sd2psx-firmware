@@ -177,7 +177,7 @@ def boot(options):
 
     # McDetectCard2, then McOpen: the card is detected before the console looks for the file.
     if not variant.startswith("card"):
-        check(card.status() == ("OpenGate ready", -1), "the screen shows %s" % (card.status(),))
+        check(card.status() == ("wait", 0), "the screen shows %s" % (card.status(),))
     result = iop.call(export(image, 21), 0, 0, what="McDetectCard2")
     check(result in (0, -1), "McDetectCard2 returned %d" % result)
     iop.call(export(image, 6), 0, 0, 0x1F7000, 1, what="McOpen")
@@ -204,9 +204,9 @@ def boot(options):
         check(pages == [16351], "pages read besides the handover page: %s" % pages[:12])
     if not variant.startswith("card"):
         check(not card.lib.card_armed(), "the bad ECC is still armed")
-        check(card.status() == ("Loading 100%", 100), "the screen shows %s" % (card.status(),))
+        check(card.status() == ("loading", 100), "the screen shows %s" % (card.status(),))
         check(card.lib.card_finished(), "the firmware does not put the normal card back")
-        check(card.status()[0].startswith("Booted in "), "the screen shows %s" % (card.status(),))
+        check(card.status() == ("done", 0), "the screen shows %s" % (card.status(),))
         check(card.lib.card_open_files() == 1, "the ELF was left open over MMCE")
 
     ee = Ee(iop.ee)

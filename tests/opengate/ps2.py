@@ -80,10 +80,10 @@ class FirmwareCard:
         check(self.lib.card_init(elf, len(elf)) == 0, "card_init failed")
 
     def status(self):
-        """What the sd2psx screen shows: (text, percent)."""
-        text = ctypes.create_string_buffer(17)
-        percent = self.lib.card_status(text)
-        return text.value.decode(), percent
+        """What the sd2psx screen shows: (view, percent), opengate_view_t."""
+        percent = ctypes.c_int()
+        view = self.lib.card_status(ctypes.byref(percent))
+        return ("none", "wait", "loading", "done", "failed")[view], percent.value
 
     def transaction(self, tx, clocks):
         rx = ctypes.create_string_buffer(clocks)

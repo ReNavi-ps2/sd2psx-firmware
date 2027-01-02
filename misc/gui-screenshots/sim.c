@@ -58,7 +58,7 @@ static void defaults(void) {
         .mode = MODE_PS2, .variant = PS2_VARIANT_RETAIL, .magicgate = 1,
         .card_size = 8u << 20, .card_idx = 1, .channel = 1, .card_state = PS2_CM_STATE_NORMAL,
         .folder = "Card1", .title = "",
-        .cardsize_mb = 8, .contrast = 255, .display_timeout = 0, .dim_timeout = 20,
+        .channels = 8, .hold = -1, .boot = { .detail = "", .hint = "" }, .cardsize_mb = 8, .contrast = 255, .display_timeout = 0, .dim_timeout = 20,
         .ps2_game_id = true, .ps1_game_id = true,
     };
     ps2_magicgate = sim.magicgate;
@@ -74,12 +74,36 @@ int main(int argc, char **argv) {
     shot("splash");
     step(GUI_SCREEN_IMAGE_TIMEOUT_US / 1000);
 
+    /* OpenGate boot screen. */
+    sim.boot.view = OPENGATE_VIEW_WAIT;
+    main_screen();
+    shot("boot-wait");
+    sim.boot.view = OPENGATE_VIEW_LOADING;
+    sim.boot.percent = 40;
+    shot("boot-loading");
+    sim.boot.view = OPENGATE_VIEW_DONE;
+    sim.boot.percent = 0;
+    sim.boot.tenths = 19;
+    shot("boot-done");
+    sim.boot = (opengate_status_t){ .view = OPENGATE_VIEW_FAILED, .detail = "Copy BB_MMCE.ELF", .hint = "to PSBBN/ on SD" };
+    shot("boot-no-elf");
+    sim.boot = (opengate_status_t){ .view = OPENGATE_VIEW_FAILED, .detail = "Exploit failed", .hint = "Restart the PS2" };
+    shot("boot-failed");
+    key(INPUT_KEY_NEXT);
+    if (boot_status.view != OPENGATE_VIEW_NONE || lv_scr_act() != scr_main)
+        abort();
+
     /* Main screen variants. */
     sim.card_state = PS2_CM_STATE_GAMEID;
     sim.folder = "SLUS-20062";
     sim.title = "Example Game";
     main_screen();
     shot("main-ps2");
+    sim.hold = 60;
+    shot("main-hold");
+    sim.hold = 100;
+    shot("main-release");
+    sim.hold = -1;
 
     sim.mca = true;
     sim.card_size = 16u << 20;
@@ -87,10 +111,12 @@ int main(int argc, char **argv) {
     sim.folder = "Card3";
     sim.card_idx = 3;
     sim.channel = 2;
+    sim.channels = 100;
     sim.title = "Saves";
     main_screen();
     shot("main-ps2-mca");
     sim.mca = false;
+    sim.channels = 8;
 
     ps2_magicgate = 0;
     sim.card_size = 8u << 20;

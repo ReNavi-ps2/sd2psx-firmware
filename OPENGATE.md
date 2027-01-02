@@ -241,10 +241,11 @@ The screen of the sd2psx shows the state in every build:
 
 | Text | Meaning |
 | --- | --- |
-| `OpenGate ready` | the built-in card waits for the console. The text stays during the exploit, because a screen update delays the card |
+| `Waiting for the PS2` | the built-in card waits for the console. The screen stays during the exploit, because a redraw takes time on the core that serves the card |
 | `Loading 40%` | `BB_MMCE.ELF` is being read |
-| `Booted in 6.9 s` | the ELF was sent to the console; time from the first card read. Shown for 15 s |
-| `No BB_MMCE.ELF` | `PSBBN/BB_MMCE.ELF` was not found or is larger than 29 MB |
+| `Started in 6.9 s` | the ELF was sent to the console; time from the first card read. Shown for 15 s |
+| `Not started` | the reason is one of the lines below |
+| `Copy BB_MMCE.ELF to PSBBN/ on SD` | `PSBBN/BB_MMCE.ELF` was not found or is larger than 29 MB |
 | `Not read fully` | the console did not walk the root directory to the end |
 | `Exploit failed` | the cache was in a different state, or this `MCMAN` is not supported |
 | `Bad BB_MMCE.ELF`, `ELF read error` | the ELF is not valid, or could not be read |

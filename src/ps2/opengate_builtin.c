@@ -56,7 +56,9 @@ static uint32_t busy_us = 0;
 /* For the screen. Kept after the card goes away, cleared by the next mount. */
 #define MARK_NONE 0xffu
 #define BOOT_DONE_SHOW_US 15000000u
+#define BOOT_FAILED_SHOW_US 60000000u
 static enum { BOOT_NONE, BOOT_NO_ELF, BOOT_WAIT, BOOT_DONE, BOOT_FAILED } boot_state;
+static bool boot_stalled; /* boot_end_us is the time of the failure */
 static volatile uint8_t last_mark = MARK_NONE;  /* last checkpoint, see oglog_page_name() */
 static volatile bool irx_seen = false;
 static volatile uint32_t elf_read = 0;
@@ -158,36 +160,41 @@ static const char *boot_error(void) {
     }
 }
 
-int opengate_builtin_status(char *text, unsigned max) {
-    int percent = -1;
-    text[0] = 0;
+void opengate_builtin_status(opengate_status_t *status) {
+    *status = (opengate_status_t){ .view = OPENGATE_VIEW_NONE, .detail = "", .hint = "" };
     switch (boot_state) {
         case BOOT_NONE:
             break;
-        case BOOT_NO_ELF:
-            snprintf(text, max, "No BB_MMCE.ELF");
-            break;
         case BOOT_WAIT:
-            /* The text stays during the exploit: a screen update delays the card. */
-            snprintf(text, max, "OpenGate ready");
+            /* This view stays during the exploit: a redraw takes time on the core that serves the card. */
+            status->view = OPENGATE_VIEW_WAIT;
             if (last_mark >= 10 && last_mark <= 11 && elf_size) {
-                percent = (int)((uint64_t)elf_read * 10u / elf_size) * 10;
-                if (percent > 100)
-                    percent = 100;
-                snprintf(text, max, "Loading %d%%", percent);
+                status->view = OPENGATE_VIEW_LOADING;
+                status->percent = (int)((uint64_t)elf_read * 10u / elf_size) * 10;
+                if (status->percent > 100)
+                    status->percent = 100;
             }
             break;
         case BOOT_DONE:
-            if (time_us_32() - boot_end_us < BOOT_DONE_SHOW_US)
-                snprintf(text, max, "Booted in %u.%u s", (unsigned)(boot_us / 1000000u), (unsigned)(boot_us / 100000u % 10u));
-            else
+            status->view = OPENGATE_VIEW_DONE;
+            status->tenths = boot_us / 100000u;
+            if (time_us_32() - boot_end_us >= BOOT_DONE_SHOW_US)
                 boot_state = BOOT_NONE;
             break;
+        case BOOT_NO_ELF:
+            status->view = OPENGATE_VIEW_FAILED;
+            status->detail = "Copy BB_MMCE.ELF";
+            status->hint = "to PSBBN/ on SD";
+            break;
         case BOOT_FAILED:
-            snprintf(text, max, "%s", boot_error());
+            status->view = OPENGATE_VIEW_FAILED;
+            status->detail = boot_error();
+            status->hint = "Restart the PS2";
             break;
     }
-    return percent;
+    /* The normal card is back in the slot by now, so its screen has to come back too. */
+    if (status->view == OPENGATE_VIEW_FAILED && boot_stalled && time_us_32() - boot_end_us >= BOOT_FAILED_SHOW_US)
+        boot_state = BOOT_NONE;
 }
 
 void opengate_builtin_note_card_return(void) {
@@ -245,6 +252,7 @@ bool opengate_builtin_take_elf_done(uint32_t quiet_us) {
     boot_us = last_req_us - first_req_us;
     boot_end_us = time_us_32();
     boot_state = last_mark >= 12 && last_mark != MARK_NONE ? BOOT_FAILED : BOOT_DONE;
+    boot_stalled = boot_state == BOOT_FAILED;
     return true;
 }
 
@@ -263,7 +271,10 @@ bool opengate_builtin_stalled(bool armed, bool busy) {
                      trigger_seen ? STALL_AFTER_TRIGGER_US : STALL_NO_TRIGGER_US;
     if (idle < limit)
         return false;
-    boot_state = BOOT_FAILED;
+    if (boot_state != BOOT_NO_ELF)
+        boot_state = BOOT_FAILED;
+    boot_end_us = now;
+    boot_stalled = true;
     opengate_log_note(!armed ? "STALL: boot.irx was read, but BOOT.ELF was not finished" :
                       trigger_seen ? "STALL: trigger page was read, but the exploit did not start" :
                       "STALL: trigger page was never read");
@@ -312,6 +323,7 @@ void opengate_builtin_mount(void) {
     diag = irx_pages == 0 ? OPENGATE_DIAG_IRX_MISSING :
            elf_fd < 0 ? OPENGATE_DIAG_ELF_MISSING : OPENGATE_DIAG_FILES_READY;
     boot_state = elf_fd < 0 ? BOOT_NO_ELF : BOOT_WAIT;
+    boot_stalled = false;
     oglog_session_start();
 }
 
