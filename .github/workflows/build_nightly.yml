@@ -37,7 +37,9 @@ jobs:
     steps:
     - uses: actions/checkout@v4
     - name: Test extent map fast seek
-      run: sh tests/extent_map/run_tests.sh
+      run: |
+        sh tests/extent_map/run_tests.sh
+        sh tests/saves/run_tests.sh
 
   test_opengate:
     runs-on: ubuntu-latest

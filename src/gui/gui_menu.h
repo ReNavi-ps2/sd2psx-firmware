@@ -8,6 +8,8 @@ void gui_menu_collect(void);
 void gui_menu_refresh_usb(void);
 
 /* Menu actions handled by the GUI session. */
+void gui_menu_open_cards(void);
+void gui_menu_open_saves(void);
 void gui_menu_select_mode(uint8_t mode);
 void gui_menu_select_variant(int variant);
 const char *gui_menu_deploy_civ(void);

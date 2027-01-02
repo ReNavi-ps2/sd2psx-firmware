@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 
 #include "card_emu/ps2_mc_data_interface.h"
 #include "history_tracker/ps2_history_tracker.h"
@@ -27,6 +28,7 @@
 #include "settings.h"
 #include "util.h"
 #include "card_config.h"
+#include "card_folders.h"
 #include "bigmem.h"
 
 #if LOG_LEVEL_PS2_CM == 0
@@ -874,6 +876,40 @@ void ps2_cardman_prev_channel(void) {
         card_chan = CHAN_MIN; //dont jump to max_chan. Otherwise without display, you cant see where you actually are.
 #endif
     needs_update = true;
+}
+
+/* A card picked from the list. Its folder may be new. */
+void ps2_cardman_set_folder(const char *name) {
+    bool same = strcmp(name, folder_name) == 0 && cardman_state != PS2_CM_STATE_GAMEID && !opengate_active;
+    switch (card_folder_kind(name)) {
+        case CARD_FOLDER_BOOT:
+            card_idx = PS2_CARD_IDX_SPECIAL;
+            cardman_state = PS2_CM_STATE_BOOT;
+            break;
+        case CARD_FOLDER_NUMBERED:
+            card_idx = atoi(name + 4);
+            if (card_idx < IDX_MIN || card_idx > UINT16_MAX)
+                card_idx = IDX_MIN;
+            cardman_state = PS2_CM_STATE_NORMAL;
+            break;
+        case CARD_FOLDER_NAMED:
+            card_idx = named_card_folder_index(cardhome, name);
+            cardman_state = PS2_CM_STATE_NAMED;
+            break;
+        default:
+            return;
+    }
+    if (same)
+        return;
+    snprintf(folder_name, sizeof(folder_name), "%s", name);
+    if (cardman_state == PS2_CM_STATE_NORMAL)
+        snprintf(folder_name, sizeof(folder_name), "Card%d", card_idx);
+    card_chan = cardman_state == PS2_CM_STATE_BOOT ? settings_get_ps2_boot_channel() : CHAN_MIN;
+    needs_update = true;
+}
+
+const char *ps2_cardman_get_home(void) {
+    return cardhome;
 }
 
 //TEMP

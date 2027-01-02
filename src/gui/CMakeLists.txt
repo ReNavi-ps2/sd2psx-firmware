@@ -20,6 +20,8 @@ target_link_libraries(sd2psx_gui
 if (SD2PSX_WITH_GUI)
     target_sources(sd2psx_gui PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/gui.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/gui_browser.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/card_saves.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/gui_menu.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/oled.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/splash.c

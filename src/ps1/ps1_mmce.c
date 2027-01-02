@@ -29,6 +29,7 @@ static volatile uint16_t mmce_chn;
 static uint64_t mmce_switching_timeout = 0;
 
 static char received_game_id[MAX_GAME_ID_LENGTH];
+static char selected_folder[MAX_GAME_ID_LENGTH];
 
 
 void ps1_mmce_task(void) {
@@ -73,6 +74,9 @@ void ps1_mmce_task(void) {
             case MMCE_PS1_SET_CHANNEL:
                 DPRINTF("Received set channel index: %d\n", mmce_chn);
                 ps1_cardman_set_channel(mmce_chn);
+                break;
+            case MMCE_PS1_SET_FOLDER:
+                ps1_cardman_set_folder(selected_folder);
                 break;
             case MMCE_PS1_RESET:
                 DPRINTF("Received reset command.\n");
@@ -163,6 +167,12 @@ void ps1_mmce_set_card(uint16_t cnum, bool delay) {
     mmce_switching_timeout = time_us_64() + (delay ? 1500 * 1000 : 0);
     mmce_cnum = cnum;
     mmce_command = MMCE_PS1_SET_CARD;
+}
+
+void ps1_mmce_set_folder(const char *name) {
+    snprintf(selected_folder, sizeof(selected_folder), "%s", name);
+    mmce_switching_timeout = time_us_64();
+    mmce_command = MMCE_PS1_SET_FOLDER;
 }
 
 void ps1_mmce_set_channel(uint16_t chn, bool delay) {

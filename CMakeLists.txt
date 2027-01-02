@@ -103,6 +103,7 @@ add_library(sd2psx_common STATIC
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/settings.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/bigmem.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/card_config.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/card_folders.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/serial_input.c)
 
 target_include_directories(sd2psx_common

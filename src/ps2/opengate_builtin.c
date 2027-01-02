@@ -226,6 +226,8 @@ uint32_t opengate_builtin_elf_pages(void) {
 }
 
 void opengate_builtin_reset(void) {
+    if (boot_state == BOOT_WAIT || (boot_state == BOOT_NO_ELF && !boot_stalled))
+        boot_state = BOOT_NONE;
     used = 0;
     restore_read_mask = 0;
     /* Keep the last observation visible after switching away from the boot card. */

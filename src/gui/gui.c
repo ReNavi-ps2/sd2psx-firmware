@@ -33,6 +33,9 @@
 #include "splash.h"
 #include "settings.h"
 #include "gui_menu.h"
+#include "gui_browser.h"
+#include "gui_internal.h"
+#include "card_saves.h"
 #include "ui_theme_mono.h"
 #include "version/version.h"
 
@@ -52,6 +55,8 @@ static lv_obj_t *main_status, *main_capacity, *main_note;
 static lv_obj_t *main_left_hint, *main_right_hint, *main_menu_hint, *main_hold;
 static lv_obj_t *main_channels;
 static int main_channel, main_channel_count;
+static lv_obj_t *main_channel_word;
+static gui_icon_t main_icon;
 static lv_obj_t *scr_boot, *boot_title, *boot_percent, *boot_detail, *boot_bar, *boot_hint;
 static opengate_status_t boot_status;
 static lv_style_t style_inv, main_scroll_style;
@@ -66,6 +71,7 @@ static enum {
     UI_STATE_SPLASH,
     UI_STATE_MAIN,
     UI_STATE_MENU,
+    UI_STATE_BROWSER,
     UI_STATE_SWITCHING,
     UI_STATE_GAME_IMG
 } ui_state;
@@ -162,6 +168,7 @@ static const struct {
     {'Y', {0xb5, 0x24}}, /* #.# #.# .#. .#. .#. */
     {'Z', {0xe5, 0x4e}}, /* ### ..# .#. #.. ### */
     {'.', {0x00, 0x04}}, /* ... ... ... ... .#. */
+    {':', {0x08, 0x20}}, /* ... .#. ... .#. ... */
     {'-', {0x03, 0x80}}, /* ... ... ### ... ... */
     {'_', {0x00, 0x0e}}, /* ... ... ... ... ### */
     {'+', {0x0b, 0xa0}}, /* ... .#. ### .#. ... */
@@ -190,7 +197,7 @@ static bool tiny_metrics(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32
     return true;
 }
 
-static const lv_font_t tiny_font = {
+const lv_font_t gui_tiny_font = {
     .get_glyph_dsc = tiny_metrics,
     .get_glyph_bitmap = tiny_bitmap,
     .line_height = 5,
@@ -223,7 +230,7 @@ static bool tall_metrics(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32
     return true;
 }
 
-static const lv_font_t tall_font = {
+const lv_font_t gui_tall_font = {
     .get_glyph_dsc = tall_metrics,
     .get_glyph_bitmap = tall_bitmap,
     .line_height = 17,
@@ -237,7 +244,7 @@ static void ui_goto_screen(lv_obj_t *scr) {
     }
 }
 
-static lv_obj_t *ui_scr_create(void) {
+lv_obj_t *ui_scr_create(void) {
     lv_obj_t *obj = lv_obj_create(NULL);
     lv_obj_add_flag(obj, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_group_add_obj(lv_group_get_default(), obj);
@@ -250,7 +257,7 @@ static lv_obj_t *ui_label_create(lv_obj_t *parent, const char *text) {
     return label;
 }
 
-static lv_obj_t *ui_label_create_at(lv_obj_t *parent, int x, int y, const char *text) {
+lv_obj_t *ui_label_create_at(lv_obj_t *parent, int x, int y, const char *text) {
     lv_obj_t *label = ui_label_create(parent, text);
     lv_obj_set_align(label, LV_ALIGN_TOP_LEFT);
     lv_obj_set_pos(label, (lv_coord_t)x, (lv_coord_t)y);
@@ -277,7 +284,7 @@ static lv_obj_t *ui_panel(lv_obj_t *parent, int x, int y, int width, int height)
     return panel;
 }
 
-static lv_obj_t *ui_rule(lv_obj_t *parent, int y) {
+lv_obj_t *ui_rule(lv_obj_t *parent, int y) {
     lv_obj_t *rule = lv_obj_create(parent);
     lv_obj_remove_style_all(rule);
     lv_obj_set_pos(rule, 0, y);
@@ -288,13 +295,19 @@ static lv_obj_t *ui_rule(lv_obj_t *parent, int y) {
 }
 
 /* The console in an inverted box in the top left corner. */
-static lv_obj_t *ui_badge(lv_obj_t *parent, const char *text) {
+lv_obj_t *ui_badge(lv_obj_t *parent, const char *text) {
     lv_obj_t *badge = ui_label_create_at(parent, 0, 0, text);
     lv_obj_add_style(badge, &style_inv, 0);
     lv_obj_set_size(badge, 27, 11);
     lv_obj_set_style_pad_top(badge, 2, 0);
     lv_obj_set_style_pad_left(badge, 2, 0);
     return badge;
+}
+
+void ui_label_invert(lv_obj_t *label, bool inverted) {
+    lv_obj_remove_style(label, &style_inv, 0);
+    if (inverted)
+        lv_obj_add_style(label, &style_inv, 0);
 }
 
 /* An object drawn by a callback instead of one child per segment: the LVGL heap is small. */
@@ -325,16 +338,17 @@ static void draw_box(lv_event_t *event, int x, int y, int width, int height, boo
 
 /* One segment per channel, the current one thick. With many channels, a position on a line. */
 static void draw_channels(lv_event_t *event) {
+    const int bar = lv_obj_get_width(lv_event_get_target(event));
     int count = main_channel_count, index = LV_CLAMP(1, main_channel, count) - 1;
     if (count <= 1)
         return;
     if (count > 16) {
-        draw_box(event, 0, 1, DISPLAY_WIDTH, 1, true);
-        draw_box(event, (DISPLAY_WIDTH - 8) * index / (count - 1), 0, 8, 3, true);
+        draw_box(event, 0, 1, bar, 1, true);
+        draw_box(event, (bar - 8) * index / (count - 1), 0, 8, 3, true);
         return;
     }
     for (int i = 0; i < count; ++i) {
-        int x = DISPLAY_WIDTH * i / count, width = DISPLAY_WIDTH * (i + 1) / count - x - 2;
+        int x = bar * i / count, width = bar * (i + 1) / count - x - 2;
         draw_box(event, x, i == index ? 0 : 1, width, i == index ? 3 : 1, true);
     }
 }
@@ -429,6 +443,7 @@ static void gui_tick(void) {
         lv_tick_inc(diff_ms);
         delay = lv_timer_handler();
         gui_menu_collect();
+        gui_browser_collect();
     } else {
         // log(LOG_TRACE, "%s delay %u not reached\n", __func__, delay);
     }
@@ -509,21 +524,23 @@ static void evt_scr_menu(lv_event_t *event) {
     }
 }
 
+const char *gui_console_name(void) {
+    if (settings_get_mode(true) != MODE_PS2)
+        return "PS1";
+    switch (settings_get_ps2_variant()) {
+        case PS2_VARIANT_PROTO: return "PRO";
+        case PS2_VARIANT_COH: return "COH";
+        case PS2_VARIANT_SC2: return "SC2";
+        default: return "PS2";
+    }
+}
+
 static void update_main_status(void) {
     if (!main_status)
         return;
 
     int mode = settings_get_mode(true);
-    const char *console = "PS1";
-    if (mode == MODE_PS2) {
-        switch (settings_get_ps2_variant()) {
-            case PS2_VARIANT_PROTO: console = "PRO"; break;
-            case PS2_VARIANT_COH: console = "COH"; break;
-            case PS2_VARIANT_SC2: console = "SC2"; break;
-            default: console = "PS2"; break;
-        }
-    }
-    lv_label_set_text_static(main_status, console);
+    lv_label_set_text_static(main_status, gui_console_name());
 
     uint32_t size = mode == MODE_PS2 ? ps2_cardman_get_card_size() : 128u * 1024;
     if (size >= PS2_CARD_SIZE_1G)
@@ -537,6 +554,29 @@ static void update_main_status(void) {
 
     lv_label_set_text_static(main_note, mode == MODE_PS2 && !ps2_magicgate ? "NO CIV" :
                                         settings_get_mca_enabled() ? "PS3 USB" : "");
+}
+
+/* On PS1 the icon of the first save stands at the left, and the text moves aside. */
+static void update_main_icon(void) {
+    static card_save_t save; /* too large for the stack */
+    save.frames = 0;
+    if (settings_get_mode(true) == MODE_PS1)
+        card_saves_ps1(ps1_cardman_read_sector, 0, &save);
+    gui_icon_set(&main_icon, save.frames ? save.icon[0] : NULL);
+
+    const int x = save.frames ? 36 : 0;
+    lv_obj_set_x(src_main_title_lbl, x);
+    lv_obj_set_width(src_main_title_lbl, DISPLAY_WIDTH - x);
+    lv_obj_set_x(main_channels, x);
+    lv_obj_set_width(main_channels, DISPLAY_WIDTH - x);
+    /* No room for both words next to the icon. */
+    bool note = lv_label_get_text(main_note)[0] && x;
+    lv_obj_set_x(main_channel_word, x);
+    lv_obj_set_x(main_note, 36);
+    if (note)
+        lv_obj_add_flag(main_channel_word, LV_OBJ_FLAG_HIDDEN);
+    else
+        lv_obj_clear_flag(main_channel_word, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* The title is the channel or game name; a card without one is its own title. */
@@ -555,7 +595,18 @@ static void update_main_card(int idx, int channel, bool boot, bool numbered, con
     main_channel = channel;
     main_channel_count = card_config_get_max_channels(card_folder, boot ? "BootCard" : card_folder);
     lv_label_set_text_fmt(scr_main_channel_lbl, "%02d/%02d", main_channel, main_channel_count);
+    update_main_icon();
     lv_obj_invalidate(main_channels);
+}
+
+void gui_menu_open_cards(void) {
+    gui_browser_open_cards();
+    ui_state = UI_STATE_BROWSER;
+}
+
+void gui_menu_open_saves(void) {
+    gui_browser_open_saves();
+    ui_state = UI_STATE_BROWSER;
 }
 
 void gui_menu_select_mode(uint8_t mode) {
@@ -608,20 +659,21 @@ static void create_main_screen(void) {
     lv_obj_set_width(scr_main_idx_lbl, 80);
     lv_obj_add_style(scr_main_idx_lbl, &main_scroll_style, 0);
     main_capacity = ui_label_create(scr_main, "");
-    lv_obj_set_style_text_font(main_capacity, &tiny_font, 0);
+    lv_obj_set_style_text_font(main_capacity, &gui_tiny_font, 0);
     lv_obj_align(main_capacity, LV_ALIGN_TOP_RIGHT, 1, 3);
     ui_rule(scr_main, 11);
 
     src_main_title_lbl = ui_label_create_at(scr_main, 0, 14, "");
-    lv_obj_set_style_text_font(src_main_title_lbl, &tall_font, 0);
+    lv_obj_set_style_text_font(src_main_title_lbl, &gui_tall_font, 0);
     lv_label_set_long_mode(src_main_title_lbl, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_width(src_main_title_lbl, DISPLAY_WIDTH);
     lv_obj_add_style(src_main_title_lbl, &main_scroll_style, 0);
 
-    lv_obj_t *channel = ui_label_create_at(scr_main, 0, 35, "CHANNEL");
-    lv_obj_set_style_text_font(channel, &tiny_font, 0);
+    main_channel_word = ui_label_create_at(scr_main, 0, 35, "CHANNEL");
+    lv_obj_set_style_text_font(main_channel_word, &gui_tiny_font, 0);
+    gui_icon_create(&main_icon, scr_main, 0, 14);
     main_note = ui_label_create_at(scr_main, 36, 35, "");
-    lv_obj_set_style_text_font(main_note, &tiny_font, 0);
+    lv_obj_set_style_text_font(main_note, &gui_tiny_font, 0);
     scr_main_channel_lbl = ui_label_create(scr_main, "");
     lv_obj_align(scr_main_channel_lbl, LV_ALIGN_TOP_RIGHT, 0, 33);
     main_channels = ui_drawn(scr_main, 0, 43, DISPLAY_WIDTH, 3, draw_channels);
@@ -635,7 +687,7 @@ static void create_main_screen(void) {
 
     main_hold = ui_drawn(scr_main, 46, 53, 36, 10, draw_hold);
     lv_obj_t *hold = ui_label_create(main_hold, "");
-    lv_obj_set_style_text_font(hold, &tiny_font, 0);
+    lv_obj_set_style_text_font(hold, &gui_tiny_font, 0);
     lv_obj_align(hold, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_add_flag(main_hold, LV_OBJ_FLAG_HIDDEN);
 
@@ -678,9 +730,9 @@ static void create_boot_screen(void) {
     ui_label_create_at(scr_boot, 32, 2, "ReNavi");
     ui_rule(scr_boot, 11);
     boot_title = ui_label_create_at(scr_boot, 0, 15, "");
-    lv_obj_set_style_text_font(boot_title, &tall_font, 0);
+    lv_obj_set_style_text_font(boot_title, &gui_tall_font, 0);
     boot_percent = ui_label_create(scr_boot, "");
-    lv_obj_set_style_text_font(boot_percent, &tall_font, 0);
+    lv_obj_set_style_text_font(boot_percent, &gui_tall_font, 0);
     lv_obj_align(boot_percent, LV_ALIGN_TOP_RIGHT, 0, 15);
     boot_detail = ui_label_create_at(scr_boot, 0, 37, "");
     boot_bar = ui_drawn(scr_boot, 0, 36, DISPLAY_WIDTH, 9, draw_boot_bar);
@@ -754,7 +806,7 @@ static void create_cardswitch_screen(void) {
 /* Tiny text on a background box so it stays readable over any splash image. */
 static void splash_tag_create(lv_obj_t *parent, const char *text, lv_align_t align) {
     lv_obj_t *label = ui_label_create(parent, text);
-    lv_obj_set_style_text_font(label, &tiny_font, 0);
+    lv_obj_set_style_text_font(label, &gui_tiny_font, 0);
     lv_obj_set_style_text_color(label, COLOR_FG, 0);
     lv_obj_set_style_bg_color(label, COLOR_BG, 0);
     lv_obj_set_style_bg_opa(label, LV_OPA_COVER, 0);
@@ -879,6 +931,7 @@ static void update_activity(void) {
             last_update = time;
         } else if (visible) {
             lv_obj_add_flag(g_write_indicator, LV_OBJ_FLAG_HIDDEN);
+            refresh_gui |= settings_get_mode(true) == MODE_PS1; /* the first save may be new */
             last_update = time;
             visible = false;
         }
@@ -1009,6 +1062,14 @@ void gui_task(void) {
                 break;
             case UI_STATE_MENU:
                 ui_goto_screen(scr_menu);
+                break;
+            case UI_STATE_BROWSER:
+                if (gui_browser_screen()) {
+                    gui_browser_task();
+                    ui_goto_screen(gui_browser_screen());
+                } else {
+                    ui_state = UI_STATE_MAIN;
+                }
                 break;
             default:
                 break;

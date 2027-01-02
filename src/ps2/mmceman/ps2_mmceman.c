@@ -50,6 +50,7 @@ volatile uint16_t mmceman_chn;
 
 char mmceman_gameid[251] = {0x00};
 static uint64_t mmceman_switching_timeout = 0;
+static char selected_folder[MAX_GAME_ID_LENGTH];
 
 void ps2_mmceman_task(void) {
     if ((mmceman_cmd != 0) && (!ps2_mc_data_interface_write_occured())) {
@@ -102,6 +103,9 @@ void ps2_mmceman_task(void) {
                 ps2_cardman_switch_bootcard();
             break;
 
+            case MMCEMAN_SET_FOLDER:
+                ps2_cardman_set_folder(selected_folder);
+                break;
             case MMCEMAN_UNMOUNT_BOOTCARD:
                 if (ps2_cardman_get_idx() == 0) {
                     ps2_cardman_next_idx();
@@ -229,6 +233,12 @@ void ps2_mmceman_set_card(uint16_t cnum, bool delay) {
     mmceman_cnum = cnum;
     mmceman_mode = MMCEMAN_MODE_NUM;
     mmceman_cmd = MMCEMAN_SET_CARD;
+}
+
+void ps2_mmceman_set_folder(const char *name) {
+    snprintf(selected_folder, sizeof(selected_folder), "%s", name);
+    mmceman_switching_timeout = time_us_64();
+    mmceman_cmd = MMCEMAN_SET_FOLDER;
 }
 
 void ps2_mmceman_set_channel(uint16_t chn, bool delay) {

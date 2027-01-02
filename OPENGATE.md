@@ -177,7 +177,7 @@ For a build with the boot log see section 10.
 
 ### Host Unit Tests
 ```sh
-sh tests/ps1/run_tests.sh && sh tests/mca/run_tests.sh && sh tests/extent_map/run_tests.sh
+sh tests/ps1/run_tests.sh && sh tests/mca/run_tests.sh && sh tests/extent_map/run_tests.sh && sh tests/saves/run_tests.sh
 ```
 
 ### OpenGate Boot Test

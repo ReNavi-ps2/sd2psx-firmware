@@ -58,7 +58,7 @@ static void defaults(void) {
         .mode = MODE_PS2, .variant = PS2_VARIANT_RETAIL, .magicgate = 1,
         .card_size = 8u << 20, .card_idx = 1, .channel = 1, .card_state = PS2_CM_STATE_NORMAL,
         .folder = "Card1", .title = "",
-        .channels = 8, .hold = -1, .boot = { .detail = "", .hint = "" }, .cardsize_mb = 8, .contrast = 255, .display_timeout = 0, .dim_timeout = 20,
+        .cards_dir = out_dir, .channels = 8, .hold = -1, .boot = { .detail = "", .hint = "" }, .cardsize_mb = 8, .contrast = 255, .display_timeout = 0, .dim_timeout = 20,
         .ps2_game_id = true, .ps1_game_id = true,
     };
     ps2_magicgate = sim.magicgate;
@@ -134,7 +134,36 @@ int main(int argc, char **argv) {
     sim.folder = "Card2";
     main_screen();
     shot("main-ps1");
+    open_menu();
+    key(INPUT_KEY_NEXT);
+    key(INPUT_KEY_ENTER);
+    shot("saves-ps1");
+    key(INPUT_KEY_NEXT);
+    shot("saves-ps1-second");
+    key(INPUT_KEY_BACK);
+    sim.no_saves = true;
+    main_screen();
+    shot("main-ps1-empty");
     sim.mode = MODE_PS2;
+
+    /* Cards and saves. */
+    sim.folder = "SLUS-20062";
+    sim.title = "";
+    open_menu();
+    key(INPUT_KEY_ENTER);
+    shot("cards");
+    key(INPUT_KEY_NEXT);
+    shot("cards-end");
+    keys(INPUT_KEY_NEXT, 2);
+    key(INPUT_KEY_ENTER);
+    if (strcmp(sim.folder, "Card1") != 0 || ui_state != UI_STATE_MAIN) { printf("selected %s\n", sim.folder); abort(); }
+    sim.folder = "Card1";
+    open_menu();
+    key(INPUT_KEY_NEXT);
+    key(INPUT_KEY_ENTER);
+    shot("saves-ps2");
+    key(INPUT_KEY_NEXT);
+    shot("saves-ps2-second");
 
     /* Card loading. */
     ui_state = UI_STATE_SWITCHING;
@@ -146,25 +175,26 @@ int main(int argc, char **argv) {
     /* Menus: reached with the real key handling. */
     open_menu();
     shot("menu-main");
-    keys(INPUT_KEY_NEXT, 6);
+    keys(INPUT_KEY_NEXT, 8);
     shot("menu-main-scrolled");
 
     open_menu();
+    keys(INPUT_KEY_NEXT, 2);
     key(INPUT_KEY_ENTER);
     shot("menu-boot-mode");
 
     open_menu();
-    key(INPUT_KEY_NEXT);
+    keys(INPUT_KEY_NEXT, 3);
     key(INPUT_KEY_ENTER);
     shot("menu-usb-mode");
 
     open_menu();
-    keys(INPUT_KEY_NEXT, 3);
+    keys(INPUT_KEY_NEXT, 5);
     key(INPUT_KEY_ENTER);
     shot("menu-ps1-settings");
 
     open_menu();
-    keys(INPUT_KEY_NEXT, 4);
+    keys(INPUT_KEY_NEXT, 6);
     key(INPUT_KEY_ENTER);
     shot("menu-ps2-settings");
     key(INPUT_KEY_ENTER);
@@ -181,7 +211,7 @@ int main(int argc, char **argv) {
     shot("menu-ps2-size");
 
     open_menu();
-    keys(INPUT_KEY_NEXT, 5);
+    keys(INPUT_KEY_NEXT, 7);
     key(INPUT_KEY_ENTER);
     shot("menu-display");
     keys(INPUT_KEY_NEXT, 2);
@@ -191,14 +221,14 @@ int main(int argc, char **argv) {
     /* Reset Splash, with a custom splash installed. */
     custom_boot_splash_available = true;
     open_menu();
-    keys(INPUT_KEY_NEXT, 5);
+    keys(INPUT_KEY_NEXT, 7);
     key(INPUT_KEY_ENTER);
     keys(INPUT_KEY_NEXT, 2); /* Display reopens on Contrast, the row last opened */
     key(INPUT_KEY_ENTER);
     shot("menu-display-reset-splash");
 
     open_menu();
-    keys(INPUT_KEY_NEXT, 6);
+    keys(INPUT_KEY_NEXT, 8);
     key(INPUT_KEY_ENTER);
     shot("menu-info");
 

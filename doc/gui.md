@@ -22,11 +22,27 @@ The top line shows the console mode (`PS1` or `PS2`; `PRO`, `COH` or `SC2` for t
 
 Below it are the current channel and the number of channels, with one segment for each channel. The small text in the middle is `NO CIV` if no valid CIV is installed in PS2 mode (see [Read CIV.bin](#ps2-settings)), or `PS3 USB` when the USB mode is **PS3**. A small square next to it lights up while the console writes to the card.
 
+In PS1 mode the icon of the first save on the card is shown at the left.
+
 The bottom line shows what a short press does. By default, a short press on the left or right button selects the previous or next channel, and holding it selects the previous or next card. Pressing both buttons together opens the menu.
 
 | Holding a button | The card changes on release |
 | --- | --- |
 | ![Hold](images/gui/main-hold.png) | ![Release](images/gui/main-release.png) |
+
+## Cards and Saves
+| Card list | PS1 save | PS2 save |
+| --- | --- | --- |
+| ![Cards](images/gui/cards.png) | ![PS1 save](images/gui/saves-ps1.png) | ![PS2 save](images/gui/saves-ps2.png) |
+
+**Cards** in the menu lists the card folders of the current mode: the boot card, numbered cards, then the others by title. The title is the name of channel 1 or the game title, otherwise the folder name. `>` marks the current card, and the folder of the selected one is shown at the top. Hold right to switch to it; `+ New card` creates the next numbered card. Folder names of 16 characters and longer are not listed.
+
+**Saves** shows the saves on the current card: title, name and size (blocks on PS1, KB on PS2). PS1 icons are animated. PS2 icons are 3D models and are not shown. The display has Latin letters only, so a Japanese title is replaced by the name of the save.
+
+On both screens, a short press moves through the list and holding left closes it.
+
+> [!CAUTION]
+> If the console runs from this microSD card (ReNavi through OpenGate), do not change the card while it is running.
 
 ## ReNavi Boot
 While [OpenGate](../OPENGATE.md) has its boot card in the slot, this screen takes the place of the main screen.

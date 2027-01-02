@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "input.h"
 #include "sd.h"
+#include "card_folders.h"
 #include "ps1/ps1_cardman.h"
 #include "ps2/ps2_cardman.h"
 
@@ -99,12 +100,45 @@ void ps1_mmce_prev_idx(bool d) { (void)d; }
 void card_config_read_channel_name(const char *folder, const char *base, const char *channel, char *name,
                                    size_t max) {
     (void)folder; (void)base; (void)channel;
-    snprintf(name, max, "%s", sim.title ? sim.title : "");
+    bool current = !folder || (sim.folder && strcmp(folder, sim.folder) == 0);
+    if (current) snprintf(name, max, "%s", sim.title ? sim.title : "");
 }
 void game_db_get_current_name(char *const name) { strcpy(name, sim.title ? sim.title : ""); }
-void game_db_get_game_name(const char *id, char *name) { (void)id; strcpy(name, sim.title ? sim.title : ""); }
+void game_db_get_game_name(const char *id, char *name) {
+    if (strcmp(id, "SLUS-20062") == 0) strcpy(name, "Example Game");
+    else if (strcmp(id, "SCES-51719") == 0) strcpy(name, "Another Game With A Long Title");
+}
 
 uint8_t card_config_get_max_channels(const char *folder, const char *base) { (void)folder; (void)base; return sim.channels; }
+
+/* Cards on the SD card and their contents */
+card_folder_kind_t card_folder_kind(const char *name) {
+    return strcmp(name, "BOOT") == 0 ? CARD_FOLDER_BOOT : strncmp(name, "Card", 4) == 0 ? CARD_FOLDER_NUMBERED : CARD_FOLDER_NAMED;
+}
+void for_each_card_folder(const char *dir, bool (*visit)(const char *, void *), void *arg) {
+    static const char *const names[] = {"SLUS-20062", "Card2", "BOOT", "SCES-51719", "Card1", "Demo saves"};
+    (void)dir;
+    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); ++i)
+        if (!visit(names[i], arg)) break;
+}
+static int read_card(int sector, void *buf, int size) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", sim.cards_dir, size == 128 ? "ps1.mcd" : "ps2.mcd");
+    FILE *f = fopen(path, "rb");
+    int ok = f && !fseek(f, (long)sector * size, SEEK_SET) && fread(buf, 1, size, f) == (size_t)size;
+    if (f) fclose(f);
+    return ok ? 0 : -1;
+}
+int ps1_cardman_read_sector(int sector, void *buf) { return sim.no_saves ? -1 : read_card(sector, buf, 128); }
+int ps2_cardman_read_sector(int sector, void *buf) { return read_card(sector, buf, 512); }
+const char *ps1_cardman_get_home(void) { return ""; }
+const char *ps2_cardman_get_home(void) { return ""; }
+bool ps2_cardman_builtin_active(void) { return false; }
+bool ps2_cardman_is_idle(void) { return true; }
+void ps1_mmce_set_folder(const char *name) { sim.folder = name; }
+void ps2_mmceman_set_folder(const char *name) { static char folder[32]; snprintf(folder, sizeof(folder), "%s", name); sim.folder = folder; }
+uint8_t settings_get_ps1_maxcardidx(void) { return 0; }
+uint8_t settings_get_ps2_maxcardidx(void) { return 0; }
 
 /* OpenGate */
 void opengate_builtin_status(opengate_status_t *status) { *status = sim.boot; }

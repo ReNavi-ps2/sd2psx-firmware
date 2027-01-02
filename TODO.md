@@ -46,9 +46,9 @@ A page in Chrome or Edge that talks to the card over WebSerial, instead of Wi-Fi
 ## Display and menu
 - [x] **M** New main screen: console, game ID, large title, one segment per channel. Based on the redesigned GUI of sd2psXtd 2.0.
 - [x] **S** Separate screen for the OpenGate boot: waiting, loading, started, or the reason of a failure and what to do.
-- [ ] **M** Icons and names of the saves on the current card. PS1 icons are 16×16; for PS2, show the title from `icon.sys` first.
+- [x] **M** Icons and names of the saves on the current card: animated PS1 icons, titles for PS2.
 - [ ] **S** Number of saves and free space on the current card.
-- [ ] **M** Scrollable card list with names, instead of stepping one by one.
+- [x] **M** Card list with names, instead of stepping one by one.
 - [ ] **S** Favourite and recent cards.
 - [ ] **S** Read/write indicator and "do not power off" until the data is on the SD card.
 - [ ] **S** Quick menu on a long press: mode, USB, OpenGate, display.

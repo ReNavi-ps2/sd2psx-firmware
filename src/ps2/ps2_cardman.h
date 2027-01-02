@@ -48,6 +48,9 @@ void ps2_cardman_next_channel(void);
 void ps2_cardman_prev_channel(void);
 
 void ps2_cardman_switch_bootcard(void);
+void ps2_cardman_set_folder(const char *name);
+/* Directory with the folders of the cards. */
+const char *ps2_cardman_get_home(void);
 
 void ps2_cardman_set_idx(uint16_t num);
 void ps2_cardman_next_idx(void);

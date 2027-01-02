@@ -37,6 +37,7 @@
 //TEMP
 #define MMCEMAN_SWITCH_BOOTCARD 0x20
 #define MMCEMAN_UNMOUNT_BOOTCARD 0x30
+#define MMCEMAN_SET_FOLDER 0x31 /* from the card list, not a console command */
 
 #define MMCEMAN_CMD_FS_OPEN 0x40
 #define MMCEMAN_CMD_FS_CLOSE 0x41

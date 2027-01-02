@@ -17,6 +17,8 @@ typedef struct {
     uint8_t cardsize_mb, contrast, display_timeout, dim_timeout;
     bool tap_switches_card, flipped, ps1_autoboot, ps1_game_id, ps1_combos, ps2_autoboot, ps2_game_id;
     int channels;          /* channels of the card */
+    const char *cards_dir; /* ps1.mcd and ps2.mcd */
+    bool no_saves;
     int hold;              /* input_hold_percent() */
     opengate_status_t boot;
     int civ_result;        /* keystore_deploy() return value */

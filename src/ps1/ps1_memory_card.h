@@ -14,6 +14,7 @@
 #define MMCE_PS1_SET_CARD    (8U)
 #define MMCE_PS1_SET_CHANNEL (9U)
 #define MMCE_PS1_RESET       (10U)
+#define MMCE_PS1_SET_FOLDER  (11U) /* from the card list, not a console command */
 
 
 void ps1_memory_card_main(void);

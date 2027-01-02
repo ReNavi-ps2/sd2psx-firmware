@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "card_config.h"
+#include "card_folders.h"
 
 #include "ps1_mc_data_interface.h"
 #include "sd.h"
@@ -420,6 +421,40 @@ void ps1_cardman_set_game_id(const char* card_game_id) {
         }
     }
 }
+/* A card picked from the list. Its folder may be new. */
+void ps1_cardman_set_folder(const char *name) {
+    bool same = strcmp(name, folder_name) == 0 && cardman_state != PS1_CM_STATE_GAMEID;
+    switch (card_folder_kind(name)) {
+        case CARD_FOLDER_BOOT:
+            card_idx = PS1_CARD_IDX_SPECIAL;
+            cardman_state = PS1_CM_STATE_BOOT;
+            break;
+        case CARD_FOLDER_NUMBERED:
+            card_idx = atoi(name + 4);
+            if (card_idx < IDX_MIN || card_idx > UINT16_MAX)
+                card_idx = IDX_MIN;
+            cardman_state = PS1_CM_STATE_NORMAL;
+            break;
+        case CARD_FOLDER_NAMED:
+            card_idx = named_card_folder_index("MemoryCards/PS1", name);
+            cardman_state = PS1_CM_STATE_NAMED;
+            break;
+        default:
+            return;
+    }
+    if (same)
+        return;
+    snprintf(folder_name, sizeof(folder_name), "%s", name);
+    if (cardman_state == PS1_CM_STATE_NORMAL)
+        snprintf(folder_name, sizeof(folder_name), "Card%d", card_idx);
+    card_chan = cardman_state == PS1_CM_STATE_BOOT ? settings_get_ps1_boot_channel() : CHAN_MIN;
+    needs_update = true;
+}
+
+const char *ps1_cardman_get_home(void) {
+    return "MemoryCards/PS1";
+}
+
 //TEMP
 void ps1_cardman_switch_bootcard(void) {
     if (try_set_boot_card())

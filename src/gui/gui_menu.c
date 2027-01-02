@@ -302,6 +302,18 @@ static void evt_menu_page(lv_event_t *event) {
     }
 }
 
+/* These screens are outside the menu. */
+static void evt_open_screen(lv_event_t *event) {
+    void (*open)(void) = (void (*)(void))lv_event_get_user_data(event);
+    open();
+    lv_event_stop_bubbling(event);
+}
+
+static void create_screen_row(lv_obj_t *page, const char *title, void (*open)(void)) {
+    lv_obj_t *label = create_value_row(page, title, ">");
+    lv_obj_add_event_cb(lv_obj_get_parent(label), evt_open_screen, LV_EVENT_CLICKED, (void *)open);
+}
+
 static void evt_go_back(lv_event_t *event) {
     ui_menu_go_back(menu);
     lv_event_stop_bubbling(event);
@@ -706,6 +718,9 @@ void gui_menu_create(lv_obj_t *screen) {
     /* Main menu */
     main_page = ui_menu_subpage_create(menu, "Main Menu");
     {
+        create_screen_row(main_page, "Cards", gui_menu_open_cards);
+        create_screen_row(main_page, "Saves", gui_menu_open_saves);
+
         lbl_mode = create_value_row(main_page, "Boot Mode", mode_summary());
         link_option_page(lv_obj_get_parent(lbl_mode), &mode_menu, "Mode", build_mode);
 

@@ -208,3 +208,61 @@ assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_boot')
 show('Main screen again')
 assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_main')
 print('Main and OpenGate boot screens passed')
+
+# The card list with the most folders it can hold, and the saves of a generated PS1 card.
+import subprocess, tempfile, pathlib
+MODE = 1
+put(['settings_get_mode'], lambda: ret(MODE))
+NAME_AT = 0x20044200
+def folders():
+    visit, arg = reg(1), reg(2)
+    names = [b'BOOT', b'Card2', b'Card1'] + [b'SLUS-%05d' % n for n in range(300)]
+    back, sp, keep = u.reg_read(UC_ARM_REG_LR), u.reg_read(UC_ARM_REG_SP), [u.reg_read(r) for r in SAVED]
+    state['folders'] = [names, visit, arg, back, sp, keep]
+    next_folder()
+SAVED = [UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7, UC_ARM_REG_R8, UC_ARM_REG_R9, UC_ARM_REG_R10, UC_ARM_REG_R11]
+state = {}
+def next_folder():
+    names, visit, arg, back, sp, keep = state['folders']
+    if names:
+        u.mem_write(NAME_AT, names.pop(0) + b'\0')
+        u.reg_write(R[0], NAME_AT); u.reg_write(R[1], arg)
+        u.reg_write(UC_ARM_REG_LR, 0x30000101)   # the hook below continues the loop
+        u.reg_write(UC_ARM_REG_PC, visit)
+    else:
+        u.reg_write(UC_ARM_REG_LR, back); ret()
+def folder_done():
+    if not reg(0):
+        state['folders'][0].clear()
+    next_folder()
+hooks[0x30000100] = folder_done
+put(['for_each_card_folder'], folders)
+heap_top = [0x20046000]
+def allocate():
+    at = heap_top[0]; heap_top[0] += reg(0) + 7 & ~7; ret(at)
+put(['__wrap_malloc', 'malloc'], allocate)
+put(['__wrap_free', 'free'], lambda: ret())
+put(['settings_get_ps1_maxcardidx', 'settings_get_ps2_maxcardidx'], lambda: ret(0))
+put(['card_config_read_channel_name'], lambda: (u.mem_write(reg(3), b'\0'), ret()))
+def key(code):
+    call('lv_group_send_data', call('lv_group_get_default'), code)
+call('gui_menu_open_cards')
+first = show('Cards')
+assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_cards')
+count = object_ptr('card_count')
+assert count == 251, count
+with tempfile.TemporaryDirectory() as where:
+    subprocess.run([sys.executable, '-I', str(pathlib.Path(__file__).parents[1] / 'saves/make_cards.py'), where], check=True)
+    image = (pathlib.Path(where) / 'ps1.mcd').read_bytes()
+put(['ps1_cardman_read_sector'], lambda: (u.mem_write(reg(1), image[reg(0) * 128:reg(0) * 128 + 128]), ret(0)))
+MODE = 0
+call('gui_menu_open_saves')
+saves = show('Saves')
+assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_saves')
+assert object_ptr('save_count') == 3 and len({first, saves, frames[0]}) == 3
+u.mem_write(syms['active'], bytes(4))  # as after Back
+call('gui_request_refresh')
+show('PS1 main screen')
+assert call('lv_disp_get_scr_act', 0) == object_ptr('scr_main')
+assert not object_ptr('scr_cards') and not object_ptr('scr_saves')
+print('Card list and saves passed')

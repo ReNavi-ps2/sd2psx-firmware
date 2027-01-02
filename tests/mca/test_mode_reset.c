@@ -49,6 +49,7 @@ void sleep_ms(uint32_t milliseconds) { (void)milliseconds; }
 int input_is_any_down(void) { return 0; }
 bool ps1_cardman_needs_update(void) { return false; }
 void ps1_cardman_switch_default(void) { default_card_switches++; }
+void ps1_cardman_set_folder(const char *name) { (void)name; }
 int game_db_get_current_parent(char *id) { (void)id; return 0; }
 int game_db_update_game(const char *id) { (void)id; return 0; }
 void ps1_cardman_next_idx(void) {}

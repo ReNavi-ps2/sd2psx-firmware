@@ -20,6 +20,8 @@ with open(sys.argv[2], "w") as f:
     f.write("static const uint8_t usb_splash[] = {%s};\n" % array("usb_splash_img"))
 PY
 
+python3 -I "$root/tests/saves/make_cards.py" "$work"
+
 version="$(git -C "$root" describe --tags --abbrev=0 --exclude 'nightly*' 2>/dev/null || echo 1.0.0)"
 "$here/build.sh" "$here/sim.c" "$here/stubs.c" "$work/sim" -I"$work" -DSIM_VERSION="\"$version\""
 "$work/sim" "$work" > /dev/null
